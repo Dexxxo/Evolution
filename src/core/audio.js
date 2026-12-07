@@ -124,6 +124,11 @@ export class Audio {
   grow() { this.tone(220, 0.9, 'sine', 0.12, 1.5); this.bell(660, 0.05); }
   hurt() { this.tone(90, 0.3, 'sine', 0.25, 0.5); }
   dash() { this.tone(300, 0.25, 'triangle', 0.06, 0.3); }
+  bite() { this.tone(140, 0.12, 'square', 0.05, 0.6); this.tone(420, 0.06, 'triangle', 0.05, 0.5, 0.02); }
+  kill() { this.tone(260, 0.5, 'sine', 0.1, 0.4); this.bell(523, 0.03); }
+  ink() { this.tone(90, 0.6, 'sawtooth', 0.04, 0.5); }
+  slip() { this.tone(900, 0.2, 'sine', 0.05, 0.5); }
+  suck() { this.tone(200, 0.4, 'sine', 0.06, 1.5); }
   click() { this.tone(900, 0.05, 'sine', 0.05, 1.1); }
 
   setVolumes(v) {

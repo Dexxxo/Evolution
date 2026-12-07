@@ -39,7 +39,12 @@ export class Player {
     this.dashCd = 0;
     this.dashT = 0;
     this.dead = false;
-    this.eaten = { algae: 0, spark: 0 };
+    this.eaten = { algae: 0, spark: 0, meat: 0 };
+    this.biteCd = 0;
+    this.suck = null;
+    this.suckT = 0;
+    this.lastHitBy = null;
+    this.kills = 0;
     this.shellMax = this.calcShellMax();
     this.shell = this.shellMax;
     this.body.setMutations(this.lineage.mutations);
@@ -60,7 +65,12 @@ export class Player {
     const old = this.ageStage() === 'old' ? 0.8 : 1;
     return BASE.speed * (1 + this.mod.speed) * old * (1 + (this.size - 1) * 0.08);
   }
-  get canEat() { return { algae: true, spark: true }; }
+  get canEat() { return { algae: true, spark: true, meat: !!(this.mod.bite || this.mod.acid) }; }
+  radiusFor(size) { return SIZE_RADIUS[size]; }
+  biteDamage() {
+    const age = this.ageStage() === 'old' ? 0.85 : 1;
+    return this.mod.bite * age * (1 + (this.size - 1) * 0.25);
+  }
 
   addMutation(id) {
     this.lineage.mutations.push(id);
@@ -98,8 +108,10 @@ export class Player {
     return grew;
   }
 
-  hurt(amount) {
+  hurt(amount, by = null) {
     if (this.dead) return;
+    if (by) this.lastHitBy = by;
+    this.suck = null;
     this.shell -= amount;
     this.body.state.hurt = 1;
     if (this.shell <= 0) { this.shell = 0; this.dead = true; this.deathCause = 'shell'; }
@@ -122,6 +134,8 @@ export class Player {
     else if (this.satiety > 30) this.shell = Math.min(this.shellMax, this.shell + 0.5 * dt);
 
     // рывок
+    this.biteCd = Math.max(0, this.biteCd - dt);
+    this.inLight = zone === 'golden';
     this.dashCd = Math.max(0, this.dashCd - dt);
     this.dashT = Math.max(0, this.dashT - dt);
     let dashed = false;

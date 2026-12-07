@@ -56,6 +56,8 @@ export class Hud {
     this.set('dna', dnaW, (v) => { this.clip.setAttribute('width', v); this.dna.classList.toggle('full', v >= 300); });
     const hasDash = !!p.mod.dash;
     this.set('dashOn', hasDash, (v) => this.dashBtn.classList.toggle('hidden', !v || !this.touch));
+    this.set('suckOn', !!p.mod.sucker, (v) => document.getElementById('btnSuck').classList.toggle('hidden', !v || !this.touch));
+    this.set('suckActive', !!p.suck, (v) => document.getElementById('btnSuck').classList.toggle('cd', v));
     const cd = Math.ceil(p.dashCd);
     this.set('dashCd', cd, (v) => { this.dashCd.textContent = v > 0 ? v : ''; this.dashBtn.classList.toggle('cd', v > 0); });
 

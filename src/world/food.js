@@ -7,6 +7,7 @@ import { zoneAt } from './cradle.js';
 
 const ALGAE = { satiety: 9, dna: 3, growth: 3, radius: 0.35, respawn: 20 };
 const SPARK = { satiety: 7, dna: 5, growth: 4, radius: 0.22, respawn: 25 };
+const MEAT = { satiety: 12, dna: 6, growth: 6, radius: 0.3, life: 30 };
 
 function algaeGeometry() {
   // колония из нескольких округлых клеточек
@@ -68,6 +69,43 @@ export class Food {
       this.schools.push(school);
     }
     scene.add(this.sparks);
+
+    // --- мясо: останки погибших клеток, медленно тонут ---
+    this.meatMax = 80;
+    const mGeo = BufferGeometryUtils.mergeVertices(new THREE.IcosahedronGeometry(0.2, 2));
+    const mp = mGeo.attributes.position;
+    for (let i = 0; i < mp.count; i++) {
+      const v = new THREE.Vector3().fromBufferAttribute(mp, i);
+      v.multiplyScalar(1 + Math.sin(v.x * 23) * Math.cos(v.z * 19) * 0.25 + Math.sin(v.y * 31) * 0.1);
+      mp.setXYZ(i, v.x, v.y * 0.75, v.z);
+    }
+    mGeo.computeVertexNormals();
+    const mMat = new THREE.MeshPhysicalMaterial({ color: '#e0707a', roughness: 0.35, clearcoat: 0.8, emissive: new THREE.Color('#5a1018'), emissiveIntensity: 0.9 });
+    this.meat = new THREE.InstancedMesh(mGeo, mMat, this.meatMax);
+    this.meat.frustumCulled = false;
+    this.mItems = [];
+    for (let i = 0; i < this.meatMax; i++) this.mItems.push({ alive: false });
+    scene.add(this.meat);
+  }
+
+  addMeat(x, z) {
+    let it = this.mItems.find((m) => !m.alive);
+    if (!it) it = this.mItems.reduce((a, b) => (a.age > b.age ? a : b));
+    Object.assign(it, { alive: true, x, z, y: 0, age: 0, life: MEAT.life, ph: this.rng.float(0, 6.28), vx: this.rng.float(-1, 1), vz: this.rng.float(-1, 1) });
+  }
+
+  // скопление водорослей неподалёку (для Ардана)
+  nearestCluster(x, z, rMin, rMax) {
+    let best = null, bs = 0;
+    for (const it of this.aItems) {
+      if (!it.alive) continue;
+      const d = Math.hypot(it.x - x, it.z - z);
+      if (d < rMin || d > rMax) continue;
+      let n = 0;
+      for (const o of this.aItems) if (o.alive && Math.abs(o.x - it.x) < 4 && Math.abs(o.z - it.z) < 4) n++;
+      if (n > bs) { bs = n; best = it; }
+    }
+    return bs >= 3 ? best : null;
   }
 
   pickAlgaeZone() {
@@ -186,6 +224,27 @@ export class Food {
       }
     }
     this.sparks.instanceMatrix.needsUpdate = true;
+
+    // мясо
+    for (let i = 0; i < this.meatMax; i++) {
+      const it = this.mItems[i];
+      if (!it.alive) { d.scale.setScalar(0.0001); d.updateMatrix(); this.meat.setMatrixAt(i, d.matrix); continue; }
+      it.age += dt;
+      it.x += it.vx * dt; it.z += it.vz * dt; it.vx *= Math.exp(-dt * 2); it.vz *= Math.exp(-dt * 2);
+      it.y = -it.age * 0.04;
+      if (it.age > it.life) it.alive = false;
+      if (eater && eater.canEat.meat && it.alive) {
+        const dx = it.x - eater.x, dz = it.z - eater.z, rr = eater.radius + MEAT.radius;
+        if (dx * dx + dz * dz < rr * rr) { it.alive = false; onEat('meat', MEAT, new THREE.Vector3(it.x, it.y, it.z)); }
+      }
+      const fade = Math.min(1, (it.life - it.age) / 3, it.age * 3);
+      d.position.set(it.x, it.y, it.z);
+      d.rotation.set(it.ph + this.t * 0.3, it.ph * 2 + this.t * 0.2, 0);
+      d.scale.setScalar(Math.max(0.0001, fade));
+      d.updateMatrix();
+      this.meat.setMatrixAt(i, d.matrix);
+    }
+    this.meat.instanceMatrix.needsUpdate = true;
   }
 
   // ближайшая еда (для подсказок)

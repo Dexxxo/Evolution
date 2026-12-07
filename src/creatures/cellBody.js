@@ -293,6 +293,54 @@ function makeSucker() {
   return { object: m, update(t, st) { mat.userData.u.uTime.value = t; mat.userData.u.uAmp.value = 1 + st.bite * 2; } };
 }
 
+// Щупальца хваталки: четыре гибких отростка спереди, хватают добычу.
+function makeTentacles() {
+  const g = new THREE.Group();
+  const len = 1.5;
+  const items = [];
+  for (let i = 0; i < 4; i++) {
+    const geo = new THREE.CylinderGeometry(0.012, 0.075, len, 10, 32);
+    geo.rotateX(Math.PI / 2);
+    geo.translate(0, 0, len / 2);
+    const mat = waveMaterial(
+      { color: '#ff7a96', roughness: 0.4, emissive: new THREE.Color('#5a0a20'), emissiveIntensity: 0.8 },
+      {
+        key: 'tent',
+        head: 'uniform float uPhase; uniform float uReach;',
+        body: `
+          float s = clamp(transformed.z / 1.5, 0.0, 1.0);
+          transformed.z *= uReach;
+          float ph = s*4.0 - uTime*uFreq + uPhase;
+          transformed.x += sin(ph) * 0.28 * s * uAmp;
+          transformed.y += cos(ph*0.8) * 0.16 * s * uAmp;
+          // кончик загибается внутрь — хватательное движение
+          transformed.x -= sign(uPhase - 3.0) * s*s*0.3*(1.0 - uAmp*0.6);
+        `,
+      }
+    );
+    mat.userData.u.uPhase = { value: i * 1.6 };
+    mat.userData.u.uReach = { value: 1 };
+    const m = new THREE.Mesh(geo, mat);
+    const a = (i - 1.5) * 0.42;
+    m.position.set(Math.sin(a) * 0.55, (i % 2 ? 0.12 : -0.12), R * 0.82);
+    m.rotation.y = a * 0.7;
+    g.add(m);
+    items.push(mat);
+  }
+  return {
+    object: g,
+    update(t, st) {
+      for (const mat of items) {
+        const u = mat.userData.u;
+        u.uTime.value = t;
+        u.uFreq.value = 2.5 + st.speed * 5;
+        u.uAmp.value = 0.6 + st.bite * 0.8;
+        u.uReach.value = 1 + st.bite * 0.45;
+      }
+    },
+  };
+}
+
 function makeInnerSwarm(count, geo, mat, radius, speed) {
   const mesh = new THREE.InstancedMesh(geo, mat, count);
   const seeds = [];
@@ -336,10 +384,15 @@ export const PALETTES = {
   ardan:  { inner: '#2f6fd6', rim: '#9fd0ff', nucleus: '#1b2f7a' },
   tzarra: { inner: '#2f8a4e', rim: '#a6f0a0', nucleus: '#1f4a1a' },
   morg:   { inner: '#2a1238', rim: '#b06cff', nucleus: '#09030f' },
+  bubbler: { inner: '#b56fd1', rim: '#ffc4f4', nucleus: '#5b2a8a' },
+  thorn:  { inner: '#8a6a2a', rim: '#ffd27a', nucleus: '#3a2408' },
+  grabber: { inner: '#6a1030', rim: '#ff5c7a', nucleus: '#1a0208' },
+  ink:    { inner: '#1a2350', rim: '#6f7cff', nucleus: '#05081a' },
 };
 
 export class CellBody {
-  constructor(palette = PALETTES.player, seed = Math.random() * 10) {
+  constructor(palette = PALETTES.player, seed = Math.random() * 10, opts = {}) {
+    const detail = opts.detail ?? 5;
     this.group = new THREE.Group();   // позиция и поворот в мире
     this.root = new THREE.Group();    // масштаб
     this.group.add(this.root);
@@ -378,7 +431,7 @@ export class CellBody {
     this.inner = [mito];
 
     // мембрана
-    this.membrane = new THREE.Mesh(new THREE.IcosahedronGeometry(R, 5), membraneMaterial({ inner: palette.inner, rim: palette.rim, seed }));
+    this.membrane = new THREE.Mesh(new THREE.IcosahedronGeometry(R, detail), membraneMaterial({ inner: palette.inner, rim: palette.rim, seed }));
     this.membrane.renderOrder = 2;
     this.root.add(this.membrane);
     this.mu = this.membrane.material.uniforms;
@@ -408,6 +461,7 @@ export class CellBody {
     if (has('flagellum')) ensure('flagellum', () => makeFlagellum(1.9, has('dash') ? 0.18 : 0));
     if (has('dash')) ensure('dash', () => makeFlagellum(1.6, -0.2, 1.7));
     if (has('cilia')) ensure('cilia', () => makeCilia());
+    if (has('tentacles')) ensure('tentacles', () => makeTentacles());
     if (has('jaw') && !has('sharp_jaw')) ensure('jaw', () => makeJaws(false));
     if (has('sharp_jaw')) ensure('sharp_jaw', () => makeJaws(true));
     if (has('spikes')) ensure('spikes', () => makeSpikes());
