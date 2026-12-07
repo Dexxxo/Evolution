@@ -13,7 +13,7 @@ function algaeGeometry() {
   // колония из нескольких округлых клеточек
   const parts = [];
   const offs = [[0, 0, 0, 0.2], [0.17, 0.05, 0.08, 0.13], [-0.14, -0.03, 0.1, 0.12], [0.03, 0.08, -0.17, 0.11], [-0.06, -0.08, -0.1, 0.09]];
-  for (const [x, y, z, r] of offs) parts.push(new THREE.IcosahedronGeometry(r, 2).translate(x, y, z));
+  for (const [x, y, z, r] of offs) parts.push(new THREE.IcosahedronGeometry(r, 1).translate(x, y, z));
   return BufferGeometryUtils.mergeGeometries(parts);
 }
 

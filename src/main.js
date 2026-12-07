@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Renderer, QUALITY, pickDefaultQuality } from './render/renderer.js';
-import { Cradle, zoneAt } from './world/cradle.js';
+import { Cradle, zoneAt, WORLD } from './world/cradle.js';
 import { Food } from './world/food.js';
 import { Effects } from './world/effects.js';
 import { Player } from './creatures/player.js';
@@ -228,6 +228,7 @@ async function boot() {
     const daughters = ecosystem.kin('daughter');
     if (player.dead || player.reserve < player.divideCost) return;
     if (daughters.length >= 3) { hud.showHint('Больше трёх дочерей сразу не уследить', 3); return; }
+    hud.hideHint();
     player.reserve = 0;
     player.shell -= player.shellMax * 0.2;
     const back = { x: player.pos.x - Math.sin(player.heading) * (player.radius + 0.5), z: player.pos.z - Math.cos(player.heading) * (player.radius + 0.5) };
@@ -372,6 +373,7 @@ async function boot() {
   }
 
   function restartGeneration() {
+    S.restarts = (S.restarts || 0) + 1;
     player.newLife({ trait: player.trait });
     player.pos.set(rng.float(-8, 8), 0, 20 + rng.float(-4, 4));
     player.vel.set(0, 0, 0);
@@ -571,17 +573,40 @@ async function boot() {
       if (e.code === 'KeyK') player.hurt(999, 'отладка');
       if (e.code === 'KeyT') player.age = player.life * 0.8;
       if (e.code === 'KeyR') player.reserve = player.divideCost;
+      if (e.code === 'KeyI') { player.god = !player.god; hud.toast(player.god ? 'Бессмертие: вкл' : 'Бессмертие: выкл', 1.5); }
+      if (e.code === 'KeyV') { sim.scale = sim.scale > 1 ? 1 : 5; hud.toast('Время ×' + sim.scale, 1.5); }
+      if (e.code === 'KeyE' && e.shiftKey && S.mode === 'play') playEnding();
     });
+    // счётчик кадров
+    renderer.gl.info.autoReset = false;
+    const fpsEl = document.createElement('div');
+    fpsEl.style.cssText = 'position:fixed;left:6px;bottom:4px;z-index:99;font:11px monospace;color:#9fe;opacity:.75;pointer-events:none';
+    document.body.appendChild(fpsEl);
+    let fpsN = 0, fpsT = performance.now();
+    (function fpsLoop(now) {
+      fpsN++;
+      if (now - fpsT > 1000) { const info = renderer.gl.info.render; info.calls = Math.round(info.calls / fpsN); info.triangles = Math.round(info.triangles / fpsN); fpsEl.textContent = `${fpsN} к/с · ${info.calls} вызовов · ${(info.triangles / 1000) | 0}k треуг.`; fpsN = 0; fpsT = now; renderer.gl.info.reset(); }
+      requestAnimationFrame(fpsLoop);
+    })(fpsT);
   }
 
   addEventListener('resize', () => { shadow.resize(); renderer.resize(); cradle.resize(); effects.resize(); hall.resize(); if (S.mode === 'hall') renderer.view(hall.scene, hall.camera); });
 
   // ---------- цикл ----------
   let last = performance.now();
+  // отладка: ускорение времени и бот (только с #debug)
+  const sim = { scale: 1, bot: null };
+  let skipRender = false;
+  const render = () => { if (!skipRender) renderer.render(S.time); };
   function frame(now) {
     requestAnimationFrame(frame);
-    let dt = Math.min(0.05, (now - last) / 1000);
+    const real = Math.min(0.05, (now - last) / 1000);
     last = now;
+    const n = debug && sim.scale > 1 ? sim.scale : 1;
+    for (let i = 0; i < n; i++) { skipRender = i < n - 1; tick(n > 1 ? 0.05 : real); }
+    skipRender = false;
+  }
+  function tick(dt) {
     S.time += dt;
 
     if (input.consume('pause') && S.mode === 'play' && !S.choosing && !S.lifeEnded) setPause(!S.paused);
@@ -596,7 +621,7 @@ async function boot() {
     }
     if (S.mode === 'hall') {
       hall.update(dt);
-      renderer.render(S.time);
+      render();
       cards.update(dt);
       return;
     }
@@ -607,7 +632,7 @@ async function boot() {
       food.update(dt, null, () => {});
       player.body.update(dt, player.vel, 0);
       effects.update(dt);
-      renderer.render(S.time);
+      render();
       return;
     }
     if (S.mode === 'title') {
@@ -620,7 +645,7 @@ async function boot() {
       ecosystem.update(dt, titleDummy);
     } else {
       if (S.mode === 'fadeIn') { S.fadeT += dt; renderer.fade = Math.max(0, 1 - S.fadeT / 1.6); if (S.fadeT > 1.6) S.mode = 'play'; }
-      const move = input.update(camera.cam, player.pos);
+      const move = debug && sim.bot ? sim.bot(dt) : input.update(camera.cam, player.pos);
       if (S.tut.step === 0 && move.lengthSq() > 0.01) {
         S.tut.moved += dt;
         if (S.tut.moved > 2.2) { S.tut.step = 1; hud.showHint('Плыви к зелёным огонькам — это еда', 7); }
@@ -650,6 +675,13 @@ async function boot() {
           audio.setZone(zone);
           if (zone === 'edge' && !S.edgeWarned) { S.edgeWarned = true; hud.toast('«Осторожно, маленькая искра.»', 3.5, true); }
         }
+        // голос Источника: засиделась на мелководье (раз за жизнь, после первой мутации)
+        const lifeKey = player.lineage.generation + ':' + (S.restarts || 0);
+        if (S.lifeKey !== lifeKey) { S.lifeKey = lifeKey; S.goldenT = 0; S.goldenSaid = false; S.creaked = false; }
+        if (zone === 'golden' && player.lineage.mutations.length > 0) S.goldenT += wdt; else S.goldenT = Math.max(0, S.goldenT - wdt * 0.5);
+        if (S.goldenT > 50 && !S.goldenSaid) { S.goldenSaid = true; hud.toast('«' + lines.voice.golden + '»', 4, true); }
+        // Тёмная скала: Источник молчит, только скрипит дерево
+        if (!S.creaked && Math.hypot(player.pos.x - WORLD.tree.x, player.pos.z - WORLD.tree.z) < 80) { S.creaked = true; audio.creak(); }
         ecosystem.update(wdt, player);
         director.update(wdt);
         food.update(wdt, { x: player.pos.x, z: player.pos.z, radius: player.radius, canEat: player.canEat, pull: true }, onEat);
@@ -683,10 +715,10 @@ async function boot() {
     effects.update(frozen ? dt * 0.3 : dt);
     bubbles.update(frozen ? 0 : dt, camera.cam);
     cards.update(dt);
-    renderer.render(S.time);
+    render();
   }
   requestAnimationFrame(frame);
-  window.__evo = { player, camera, cradle, food, renderer, S, scene, ecosystem, director, saveGame, snapshot, shadow, cutscenes, playEnding };
+  window.__evo = { player, camera, cradle, food, renderer, S, scene, ecosystem, director, saveGame, snapshot, shadow, cutscenes, playEnding, input, sim, lineageBook, log: () => log };
 }
 
 boot().catch((e) => {

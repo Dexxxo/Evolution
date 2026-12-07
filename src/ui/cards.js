@@ -65,6 +65,7 @@ export class MutationCards {
       const card = document.createElement('button');
       card.className = 'card';
       card.innerHTML = `<div class="preview"></div><span class="tag ${m.kind === 'fight' ? 'fight' : ''}">${m.kind === 'fight' ? 'Борьба' : 'Жизнь'}</span><h3></h3><p class="eff"></p><p class="look"></p>`;
+      card.dataset.id = m.id;
       card.querySelector('h3').textContent = m.name;
       card.querySelector('.eff').textContent = m.effect;
       card.querySelector('.look').textContent = m.look;

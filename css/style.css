@@ -98,7 +98,7 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .toast { position: absolute; left: 50%; top: 34%; transform: translate(-50%, 0) scale(0.96); font-family: 'Cormorant SC', serif; font-size: clamp(24px, 6vw, 38px);
   color: var(--gold); text-shadow: 0 0 24px rgba(255,200,110,0.6), 0 2px 4px #000; opacity: 0; transition: opacity .6s, transform .6s; white-space: nowrap; }
 .toast.on { opacity: 1; transform: translate(-50%, 0) scale(1); }
-.toast.voice { font-family: 'Alegreya Sans', sans-serif; font-style: italic; font-size: clamp(17px, 4vw, 22px); color: #ffe9b8; white-space: normal; text-align: center; width: min(86vw, 520px); }
+.toast.voice { top: auto; bottom: calc(17% + var(--safe-b)); font-family: 'Alegreya Sans', sans-serif; font-style: italic; font-size: clamp(17px, 4vw, 22px); color: #ffe9b8; white-space: normal; text-align: center; width: min(86vw, 520px); }
 
 /* --- сенсорное управление --- */
 .touch-buttons { position: absolute; right: calc(22px + var(--safe-r)); bottom: calc(76px + var(--safe-b)); display: grid; gap: 14px; pointer-events: none; }
@@ -155,9 +155,9 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   .btn-icon { width: 40px; height: 40px; }
   .dna { bottom: calc(8px + var(--safe-b)); width: min(40vw, 320px); }
   .helix { height: 26px; }
-  .hint { top: 16%; font-size: 15px; }
-  .toast { top: 26%; font-size: 26px; }
-  .toast.voice { font-size: 16px; }
+  .hint { top: 13%; font-size: 15px; }
+  .toast { top: 31%; font-size: 26px; }
+  .toast.voice { top: auto; bottom: calc(19% + var(--safe-b)); font-size: 16px; }
   .touch-buttons { right: calc(26px + var(--safe-r)); bottom: calc(26px + var(--safe-b)); }
   .tbtn { width: 70px; height: 70px; }
   #title h1 { font-size: clamp(44px, 11vh, 84px); }

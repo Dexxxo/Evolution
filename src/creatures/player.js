@@ -7,7 +7,7 @@ import { clamp } from '../core/random.js';
 
 export const SIZE_RADIUS = [0, 0.6, 0.85, 1.15];
 export const SIZE_GROWTH = [0, 0, 60, 160];
-export const BASE = { shell: 30, speed: 4, life: 300, dnaFirst: 40, dnaMul: 1.3, hunger: 1, reserveMax: 100 };
+export const BASE = { shell: 30, speed: 4, life: 300, dnaFirst: 40, dnaMul: 1.35, hunger: 1, reserveMax: 100 };
 
 export class Player {
   constructor(scene, book) {
@@ -129,6 +129,7 @@ export class Player {
 
   hurt(amount, by = null) {
     if (this.dead) return;
+    if (this.god && by !== 'отладка') return;
     if (by) this.lastHitBy = by;
     this.suck = null;
     this.shell -= amount;

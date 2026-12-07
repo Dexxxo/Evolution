@@ -96,7 +96,7 @@ export class Cradle {
   }
 
   buildFloor() {
-    const size = 480, seg = 240;
+    const size = 480, seg = this.q.fronds < 0.5 ? 170 : 240;
     const geo = new THREE.PlaneGeometry(size, size, seg, seg);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
@@ -219,7 +219,7 @@ export class Cradle {
     const rng = this.rng;
     const count = Math.floor(5200 * this.q.fronds);
     // лист: узкий у основания, шире в середине, острый кончик, с изгибом
-    const seg = 14;
+    const seg = this.q.fronds < 0.5 ? 9 : 14;
     const geo = new THREE.PlaneGeometry(1, 1, 2, seg);
     const p = geo.attributes.position;
     for (let i = 0; i < p.count; i++) {
@@ -310,7 +310,7 @@ export class Cradle {
   buildSponges() {
     const rng = this.rng;
     const count = 220;
-    const geo = new THREE.SphereGeometry(1, 14, 10);
+    const geo = new THREE.SphereGeometry(1, 12, 8);
     const mat = new THREE.MeshStandardMaterial({ roughness: 0.4, emissiveIntensity: 1.0 });
     mat.emissive = new THREE.Color('#ffffff');
     const mesh = new THREE.InstancedMesh(geo, mat, count);

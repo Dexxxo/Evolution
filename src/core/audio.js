@@ -179,6 +179,13 @@ export class Audio {
     }
   }
 
+  // тихий скрип огромного дерева
+  creak() {
+    this.tone(62, 1.6, 'sawtooth', 0.035, 0.7);
+    this.tone(47, 2.2, 'sawtooth', 0.025, 1.15, 0.5);
+    this.tone(88, 0.9, 'triangle', 0.02, 0.8, 1.4);
+  }
+
   click() { this.tone(900, 0.05, 'sine', 0.05, 1.1); }
 
   setVolumes(v) {

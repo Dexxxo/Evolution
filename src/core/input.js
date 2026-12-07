@@ -9,7 +9,7 @@ export class Input {
     this.mouseDown = false;
     this.mouseNdc = new THREE.Vector2();
     this.actions = { dash: false, divide: false, sucker: false, pause: false };
-    this.touch = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1;
+    this.touch = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1 || matchMedia('(pointer: coarse)').matches;
     this.usedTouch = false;
     this.enabled = true;
     this.joy = { id: null, ox: 0, oy: 0, x: 0, y: 0 };
