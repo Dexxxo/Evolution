@@ -6,6 +6,8 @@ import { Rng, makeNoise2D, smooth, clamp } from '../core/random.js';
 // Колыбель — первобытное мелководье над Источником.
 // Плоскость, где плавают существа: y = 0. Дно — около y = -7.
 
+const FOG_DARK = new THREE.Color('#040a12');
+const DIM = { value: 1 }; // общая «яркость дня» для пола и водорослей
 export const WORLD = {
   radius: 140,          // граница игровой области эпизода 1
   floorY: -7,
@@ -30,7 +32,9 @@ const FOG = {
 };
 
 function withFog(uniforms) {
-  return THREE.UniformsUtils.merge([THREE.UniformsLib.fog, uniforms]);
+  const u = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, uniforms]);
+  if (uniforms.uDim) u.uDim = DIM; // общий, не копия
+  return u;
 }
 
 export class Cradle {
@@ -85,6 +89,7 @@ export class Cradle {
     const sun = new THREE.DirectionalLight('#d8f6ff', 2.0);
     sun.position.set(20, 60, 25);
     this.scene.add(sun);
+    this.hemi = hemi; this.sun = sun;
     this.sourceLight = new THREE.PointLight('#ffc76a', 260, 55, 1.6);
     this.sourceLight.position.set(0, WORLD.floorY + 1, 0);
     this.scene.add(this.sourceLight);
@@ -103,7 +108,7 @@ export class Cradle {
     const mat = new THREE.ShaderMaterial({
       fog: true,
       uniforms: withFog({
-        uTime: { value: 0 },
+        uTime: { value: 0 }, uDim: DIM,
         uSand: { value: new THREE.Color('#c9a874') },
         uSandDark: { value: new THREE.Color('#6d5a40') },
         uMeadow: { value: new THREE.Color('#3f7a52') },
@@ -125,7 +130,7 @@ export class Cradle {
         }
       `,
       fragmentShader: /* glsl */ `
-        uniform float uTime; uniform vec3 uSand, uSandDark, uMeadow, uEdge, uGold, uRift, uLightDir;
+        uniform float uTime, uDim; uniform vec3 uSand, uSandDark, uMeadow, uEdge, uGold, uRift, uLightDir;
         uniform vec2 uRiftPos;
         varying vec3 vWorld; varying vec3 vNormal;
         #include <fog_pars_fragment>
@@ -164,7 +169,7 @@ export class Cradle {
           float riftGlow = exp(-rd*0.03);
           col = mix(col, col*vec3(0.5,0.35,0.8), smoothstep(90.0, 30.0, rd));
           col += uRift * (crack * riftGlow * 1.6 + exp(-rd*0.06)*0.8);
-          gl_FragColor = vec4(col, 1.0);
+          gl_FragColor = vec4(col * uDim, 1.0);
           #include <fog_fragment>
         }
       `,
@@ -256,7 +261,7 @@ export class Cradle {
     mesh.material = new THREE.ShaderMaterial({
       fog: true,
       side: THREE.DoubleSide,
-      uniforms: withFog({ uTime: { value: 0 }, uLight: { value: new THREE.Vector3(0.3, 1, 0.35).normalize() } }),
+      uniforms: withFog({ uTime: { value: 0 }, uDim: DIM, uLight: { value: new THREE.Vector3(0.3, 1, 0.35).normalize() } }),
       vertexShader: /* glsl */ `
         attribute vec4 aInfo; // фаза, глубоководная, оттенок, высота
         uniform float uTime;
@@ -276,7 +281,7 @@ export class Cradle {
         }
       `,
       fragmentShader: /* glsl */ `
-        varying float vH; varying vec4 vInfo; varying vec3 vN; varying float vX; uniform float uTime; uniform vec3 uLight;
+        varying float vH; varying vec4 vInfo; varying vec3 vN; varying float vX; uniform float uTime, uDim; uniform vec3 uLight;
         #include <fog_pars_fragment>
         void main(){
           vec3 base = mix(vec3(0.03,0.12,0.06), vec3(0.03,0.05,0.14), vInfo.y);
@@ -291,7 +296,7 @@ export class Cradle {
           // просвет: верхушки светятся, как будто солнце насквозь
           float glow = smoothstep(0.7, 1.0, vH) * (0.75 + 0.35*sin(uTime*2.0 + vInfo.x*3.0));
           col += tip * glow * 0.9;
-          gl_FragColor = vec4(col, 1.0);
+          gl_FragColor = vec4(col * uDim, 1.0);
           #include <fog_fragment>
         }
       `,
@@ -416,7 +421,7 @@ export class Cradle {
           vec3 col = mix(vec3(0.03,0.035,0.04), vec3(0.09,0.08,0.07), bark*0.5+0.5);
           col *= 0.6 + 0.4*clamp(vN.y*0.5+0.5, 0.0, 1.0);
           float vein = smoothstep(0.03, 0.0, abs(snoise(vWorld*0.03 + vec3(0.0, uTime*0.02, 0.0))));
-          col += vec3(1.0,0.7,0.3) * vein * (0.25 + 0.15*sin(uTime*0.7 + vWorld.y*0.1));
+          col += vec3(1.0,0.7,0.3) * vein * (0.25 + 0.15*sin(uTime*0.7 + vWorld.y*0.1)) * (1.0 + uEye*5.0);
           gl_FragColor = vec4(col, 1.0);
           #include <fog_fragment>
         }
@@ -439,13 +444,40 @@ export class Cradle {
       const root = new THREE.Mesh(new THREE.TubeGeometry(curve, 30, rng.float(5, 9), 12), barkMat);
       g.add(root);
     }
-    // «глаз»: щель с янтарным светом, обычно закрыта (используется в кат-сцене К-01)
-    const eyeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.6, 0.8), transparent: true, opacity: 0 });
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), eyeMat);
-    eye.scale.set(9, 0.2, 1.5);
-    eye.position.set(-14, 30, 14);
-    eye.lookAt(-60, 30, 60);
+    // «глаз»: щель с янтарным светом на коре, обычно закрыта (кат-сцена К-01)
+    const eye = new THREE.Group();
+    const eyeU = { uOpen: { value: 0 }, uTime: { value: 0 } };
+    this.uniformsToTick.push(eyeU);
+    const eyeMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: eyeU,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+      fragmentShader: `varying vec2 vUv; uniform float uOpen, uTime;
+        void main(){
+          vec2 q = (vUv - 0.5) * vec2(2.0, 2.0);
+          float h = max(0.001, uOpen) * 0.55;
+          // миндалевидная щель: верх/низ — дуги
+          float lid = h * (1.0 - q.x*q.x);
+          float inEye = smoothstep(lid + 0.02, lid - 0.02, abs(q.y));
+          float r = length(q * vec2(1.0, 1.6));
+          vec3 iris = mix(vec3(1.0, 0.85, 0.4), vec3(1.0, 0.35, 0.05), smoothstep(0.0, 0.55, r));
+          iris *= 0.8 + 0.2 * sin(atan(q.y, q.x) * 30.0 + uTime);
+          float pupil = smoothstep(0.05, 0.09, abs(q.x) * (1.2 - abs(q.y)));
+          vec3 col = iris * mix(0.03, 1.0, pupil) * inEye * 1.25;
+          float glow = exp(-r * 3.0) * 0.45 * uOpen;
+          col += vec3(1.0, 0.5, 0.12) * glow * (1.0 - inEye);
+          float a = clamp(max(inEye, glow), 0.0, 1.0) * step(0.001, uOpen);
+          gl_FragColor = vec4(col, a);
+        }`,
+    });
+    const lens = new THREE.Mesh(new THREE.PlaneGeometry(15, 15), eyeMat);
+    eye.add(lens);
+    eye.position.set(-23, 30, 23);
+    eye.lookAt(-90, 30, 90);
+    eye.translateZ(2.5);
+    eye.userData.u = eyeU;
+    eye.visible = false;
     g.add(eye);
+    this.treeBark = barkMat.uniforms;
     this.treeEye = eye;
     g.position.copy(WORLD.tree);
     this.group.add(g);
@@ -535,12 +567,23 @@ export class Cradle {
     this.group.add(this.rays);
   }
 
+  // глаз Древа: 0 — закрыт, 1 — открыт
+  setEye(k) {
+    this.treeEye.visible = k > 0.001;
+    this.treeEye.userData.u.uOpen.value = k;
+    this.treeBark.uEye.value = k;
+  }
+
   update(dt, focus) {
     this.time += dt;
     const t = this.time;
     for (const u of this.uniformsToTick) if (u.uTime) u.uTime.value = t;
     this.sourceCore.scale.setScalar(1 + Math.sin(t * 1.3) * 0.06);
-    this.sourceLight.intensity = 260 + Math.sin(t * 1.3) * 30;
+    // mood: 0 — обычный день, 1 — предрассветная тьма (кат-сцены)
+    const mood = this.mood ?? 0;
+    DIM.value = 1 - mood * 0.8;
+    this.hemi.intensity = 1.1 * (1 - mood * 0.7); this.sun.intensity = 2.0 * (1 - mood * 0.8);
+    this.sourceLight.intensity = (260 + Math.sin(t * 1.3) * 30) * (1 - mood * 0.85);
 
     // туман и фон меняются по зоне, где находится камера/игрок
     const r = Math.hypot(focus.x, focus.z);
@@ -551,8 +594,8 @@ export class Cradle {
     const riftK = smooth(-90, -135, focus.z) * (1 - smooth(40, 80, Math.abs(focus.x)));
     target.lerp(FOG.rift, riftK * 0.8);
     this.fogColor.lerp(target, 1 - Math.exp(-dt * 1.5));
-    this.scene.fog.color.copy(this.fogColor);
-    this.scene.background.copy(this.fogColor);
+    this.scene.fog.color.copy(this.fogColor).lerp(FOG_DARK, mood * 0.92);
+    this.scene.background.copy(this.scene.fog.color);
     this.scene.fog.density = this.fogOverride ?? (0.019 + kEdge * 0.008 + riftK * 0.006);
 
     const pu = this.particles.material.uniforms;

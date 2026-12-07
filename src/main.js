@@ -16,7 +16,7 @@ import { Bubbles } from './ui/bubbles.js';
 import { Director } from './story/director.js';
 import { Hall } from './ui/hall.js';
 import { LifeLog, buildSummary, strannikLine } from './dynasty/chronicle.js';
-import { ShadowPlay } from './story/shadowPlay.js';
+import { Prologue } from './story/prologue.js';
 import { Cutscenes } from './story/cutscenes.js';
 import { Cine } from './ui/cine.js';
 
@@ -68,8 +68,8 @@ async function boot() {
   const director = new Director({ lines, eco: ecosystem, player, bubbles, hud, audio, rng });
   const hall = new Hall();
   const cine = new Cine();
-  const shadow = new ShadowPlay(k00);
-  const cutscenes = new Cutscenes({ scene, camera, player, cradle, effects, audio, cine });
+  const shadow = new Prologue(k00, renderer, audio);
+  const cutscenes = new Cutscenes({ scene, camera, player, cradle, effects, audio, cine, renderer });
   const seen = new Set(store.get('seen', []));
   const markSeen = (id) => { seen.add(id); store.set('seen', [...seen]); };
   const shouldSkip = (id) => settings.skip && seen.has(id);
@@ -138,7 +138,7 @@ async function boot() {
     renderer.fade = 1;
     if (!shouldSkip('k00')) {
       cine.begin(() => shadow.stop(), false);
-      await shadow.start((text) => cine.say(text, 'Голос'));
+      await shadow.start((text) => cine.say(text, 'Голос'), { scene, camera: camera.cam });
       cine.end();
       markSeen('k00');
     }
@@ -607,7 +607,7 @@ async function boot() {
       food.update(dt, null, () => {});
       player.body.update(dt, player.vel, 0);
       effects.update(dt);
-      if (!shadow.active) renderer.render(S.time);
+      renderer.render(S.time);
       return;
     }
     if (S.mode === 'title') {
