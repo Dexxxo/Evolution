@@ -143,15 +143,48 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .card .tag { justify-self: center; font-size: 11px; letter-spacing: 0.1em; padding: 2px 10px; border-radius: 999px; color: #0a1c20; background: var(--cyan); }
 .card .tag.fight { background: #ffb08a; }
 
-@media (max-width: 600px) {
-  .hud-left { gap: 8px; }
-  .portrait { width: 56px; height: 56px; }
-  .portrait-cell { inset: 11px; }
-  .gen { font-size: 14px; max-width: 46vw; }
-  .dna { bottom: calc(14px + var(--safe-b)); width: 52vw; left: 40%; }
-  .card { padding-bottom: 10px; }
+/* --- телефон в горизонтальном положении (основной режим) --- */
+@media (max-height: 520px) {
+  .hud-left { top: calc(8px + var(--safe-t)); left: calc(10px + var(--safe-l)); gap: 8px; }
+  .portrait { width: 50px; height: 50px; }
+  .portrait-cell { inset: 10px; }
+  .bar span { font-size: 11px; }
+  .bar b { width: clamp(90px, 18vw, 150px); height: 6px; }
+  .hud-right { top: calc(8px + var(--safe-t)); right: calc(10px + var(--safe-r)); }
+  .gen { font-size: 14px; }
+  .btn-icon { width: 40px; height: 40px; }
+  .dna { bottom: calc(8px + var(--safe-b)); width: min(40vw, 320px); }
+  .helix { height: 26px; }
+  .hint { top: 16%; font-size: 15px; }
+  .toast { top: 26%; font-size: 26px; }
+  .toast.voice { font-size: 16px; }
+  .touch-buttons { right: calc(26px + var(--safe-r)); bottom: calc(26px + var(--safe-b)); }
+  .tbtn { width: 70px; height: 70px; }
+  #title h1 { font-size: clamp(44px, 11vh, 84px); }
+  .title-sub { margin: 6px 0 20px; }
+  .title-note { margin-top: 16px; }
+  #cards { gap: 8px; }
+  .cards-head h2 { font-size: 26px; }
+  .cards-head p { font-size: 13px; margin-top: 0; }
+  .card { width: min(25vw, 210px); gap: 3px; padding-bottom: 8px; border-radius: 16px; }
+  .card .preview { aspect-ratio: 5 / 4; }
+  .card h3 { font-size: 18px; }
+  .card .eff { font-size: 13px; }
   .card .look { display: none; }
+  .panel { padding: 16px 20px; gap: 10px; }
+  .panel h2 { font-size: 26px; }
 }
+@media (max-width: 600px) {
+  .gen { max-width: 46vw; }
+}
+/* --- просьба повернуть телефон --- */
+.rotate { position: fixed; inset: 0; z-index: 50; display: none; place-items: center; align-content: center; gap: 22px; text-align: center;
+  background: radial-gradient(ellipse at 50% 45%, #0d3b40 0%, #041418 75%); color: var(--gold); font-family: 'Cormorant SC', serif; font-size: 24px; }
+.rotate p { margin: 0; padding: 0 30px; }
+.rotate-phone { width: 64px; height: 108px; border: 3px solid var(--gold); border-radius: 14px; position: relative; animation: turn 2.4s ease-in-out infinite; box-shadow: 0 0 24px rgba(255,200,110,0.35); }
+.rotate-phone i { position: absolute; left: 50%; bottom: 7px; width: 14px; height: 3px; margin-left: -7px; border-radius: 2px; background: var(--gold); }
+@keyframes turn { 0%, 25% { transform: rotate(0); } 55%, 100% { transform: rotate(-90deg); } }
+@media (orientation: portrait) and (pointer: coarse) { .rotate { display: grid; } }
 @media (hover: none) { .card:hover { transform: none; } }
 .cards-gl { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 11; pointer-events: none; display: none; }
 .card .preview { background: radial-gradient(circle at 50% 45%, rgba(127,247,255,0.16), rgba(4,20,24,0) 70%); }

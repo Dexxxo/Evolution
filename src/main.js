@@ -64,7 +64,20 @@ async function boot() {
   $('title').classList.remove('hidden');
   let titleT = 0;
 
+  // на телефоне: во весь экран и горизонтально (где браузер это разрешает)
+  async function goLandscape() {
+    if (!input.touch) return;
+    try {
+      const el = document.documentElement;
+      if (!document.fullscreenElement && el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+      if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
+    } catch { /* браузер не разрешил — останется подсказка «Поверни телефон» */ }
+  }
+  const portraitQuery = matchMedia('(orientation: portrait) and (pointer: coarse)');
+  const isPortrait = () => portraitQuery.matches;
+
   $('btnStart').addEventListener('click', () => {
+    goLandscape();
     audio.start();
     audio.click();
     startGame();
@@ -177,7 +190,7 @@ async function boot() {
     S.time += dt;
 
     if (input.consume('pause') && S.mode === 'play' && !S.choosing && !S.lifeEnded) setPause(!S.paused);
-    const frozen = S.paused || S.choosing || S.lifeEnded;
+    const frozen = S.paused || S.choosing || S.lifeEnded || (S.mode !== 'title' && isPortrait());
     const wdt = frozen ? 0 : dt;
 
     if (S.mode === 'title') {
@@ -212,7 +225,7 @@ async function boot() {
         player.body.update(0.0001, player.vel, 0);
       }
       camera.update(dt, player.pos, player.vel);
-      camera.baseDist = 8 + player.radius * 6 + (player.mod.view || 0) * 20;
+      camera.baseDist = (8 + player.radius * 6 + (player.mod.view || 0) * 20) * (innerHeight < 520 ? 0.8 : 1);
       cradle.update(wdt || dt * 0.2, player.pos);
       hud.update(player, dt);
     }
