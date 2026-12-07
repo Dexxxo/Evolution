@@ -26,7 +26,7 @@
     <h1>Эволюция</h1>
     <p class="title-sub">Эпизод 1 · Шесть искр</p>
     <button id="btnStart" class="btn-main">Начать</button>
-    <p class="title-note">Сборка для проверки · шаг 4 из 8: полный цикл жизни, дочери и наследницы</p>
+    <p class="title-note">Сборка для проверки · шаг 5 из 8: Чертог Корней, сводки жизней и Книга Рода</p>
   </div>
 </div>
 
@@ -92,6 +92,7 @@
   <div class="panel">
     <h2>Пауза</h2>
     <button class="btn-main" id="btnResume">Продолжить</button>
+    <button class="btn-main ghost" id="btnBook">Книга Рода</button>
     <label class="opt">Громкость <input type="range" id="optVol" min="0" max="1" step="0.05" value="0.8"></label>
     <label class="opt">Качество
       <select id="optQuality"><option value="low">Низкое</option><option value="medium">Среднее</option><option value="high">Высокое</option></select>
@@ -100,14 +101,26 @@
   </div>
 </div>
 
-<div id="lifeEnd" class="overlay hidden">
-  <div class="panel wide">
-    <h2 id="lifeEndTitle">Жизнь окончена</h2>
-    <p id="lifeEndText"></p>
-    <p class="heir-q" id="heirQ">Кем вернёшься?</p>
+<div id="hallUi" class="hall-ui hidden">
+  <div class="page" id="hallPage">
+    <h2 id="sumTitle"></h2>
+    <p id="sumL1"></p>
+    <p id="sumL2"></p>
+    <p id="sumL3"></p>
+    <button class="btn-page hidden" id="btnTurn">Перевернуть страницу</button>
+  </div>
+  <div class="page heirs-page hidden" id="heirPage">
+    <h2 id="heirQ">Кем вернёшься?</h2>
     <div class="heirs" id="heirList"></div>
-    <button class="btn-main hidden" id="btnNextLife">Вернуться к началу поколения</button>
-    <p class="panel-note">Чертог Корней и сводка жизни появятся на шаге 5.</p>
+    <button class="btn-page hidden" id="btnNextLife">Вернуться к началу поколения</button>
+  </div>
+  <div class="sline" id="sline"><b>Странник</b><span id="slineText"></span></div>
+</div>
+<div id="lineageBook" class="overlay hidden">
+  <div class="panel wide book">
+    <h2>Книга Рода</h2>
+    <div class="book-list" id="bookList"></div>
+    <button class="btn-main" id="btnBookClose">Закрыть</button>
   </div>
 </div>
 

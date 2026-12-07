@@ -66,7 +66,8 @@ export class Renderer {
     this.camera = camera;
     const size = this.gl.getSize(new THREE.Vector2());
     this.composer = new EffectComposer(this.gl);
-    this.composer.addPass(new RenderPass(scene, camera));
+    this.renderPass = new RenderPass(scene, camera);
+    this.composer.addPass(this.renderPass);
     if (this.quality.bloom) {
       this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.55, 0.5, 0.82);
       this.composer.addPass(this.bloom);
@@ -82,6 +83,12 @@ export class Renderer {
     this.gl.setSize(w, h, false);
     if (this.composer) this.composer.setSize(w, h);
     if (this.camera) { this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
+  }
+
+  // какую сцену показывать (мир или Чертог Корней)
+  view(scene, camera) {
+    this.renderPass.scene = scene;
+    this.renderPass.camera = camera;
   }
 
   set fade(v) { this.grade.uniforms.uFade.value = v; }

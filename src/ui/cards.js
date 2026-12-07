@@ -23,14 +23,44 @@ export class MutationCards {
     this.cam.position.set(0, 3.4, 4.6);
     this.cam.lookAt(0, 0, 0);
     this.bodies = [];
+    this.targets = [];  // элементы страницы, в которых рисуются модели
     this.time = 0;
+  }
+
+  clearBodies() {
+    this.bodies.forEach((b) => { this.scene.remove(b.object); b.dispose(); });
+    this.bodies = [];
+  }
+
+  // Показ живых моделей в любых элементах страницы (например, наследницы в Чертоге)
+  // items: [{ el, mutations, golden }]
+  showModels(items) {
+    this.clearBodies();
+    this.targets = items.map((it) => it.el);
+    items.forEach((it, i) => {
+      const body = new CellBody(PALETTES.player, 2.1 + i * 1.7);
+      body.setMutations(it.mutations);
+      if (it.golden) body.mu.uRim.value.set('#ffe3a0');
+      this.scene.add(body.object);
+      this.bodies.push(body);
+    });
+    this.active = true;
+    this.canvas.style.display = 'block';
+    this.canvas.style.zIndex = 12;
+    this.gl.setSize(innerWidth, innerHeight, false);
+  }
+
+  hideModels() {
+    this.active = false;
+    this.canvas.style.display = 'none';
+    this.canvas.style.zIndex = '';
+    this.clearBodies();
   }
 
   open(options, owned, onPick) {
     this.active = true;
     this.row.innerHTML = '';
-    this.bodies.forEach((b) => { this.scene.remove(b.object); b.dispose(); });
-    this.bodies = [];
+    this.clearBodies();
     options.forEach((m, i) => {
       const card = document.createElement('button');
       card.className = 'card';
@@ -48,6 +78,7 @@ export class MutationCards {
       this.bodies.push(body);
     });
     this.el.classList.remove('hidden');
+    this.targets = [...this.row.querySelectorAll('.preview')];
     this.canvas.style.display = 'block';
     this.gl.setSize(innerWidth, innerHeight, false);
     // клавиши 1–3
@@ -76,7 +107,7 @@ export class MutationCards {
 
   draw(gl) {
     if (!this.active) return;
-    const previews = this.row.querySelectorAll('.preview');
+    const previews = this.targets;
     const W = innerWidth, H = innerHeight;
     if (this.canvas.width !== Math.floor(W * gl.getPixelRatio())) gl.setSize(W, H, false);
     gl.autoClear = false;

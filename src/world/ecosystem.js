@@ -26,8 +26,8 @@ export class Ecosystem {
     }
   }
 
-  on(name, fn) { this.handlers[name] = fn; }
-  emit(name, ...a) { this.handlers[name]?.(...a); }
+  on(name, fn) { (this.handlers[name] ||= []).push(fn); }
+  emit(name, ...a) { for (const f of this.handlers[name] || []) f(...a); }
 
   spawn(key, zone, avoid) {
     const def = this.data.species[key];

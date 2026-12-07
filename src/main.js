@@ -14,6 +14,8 @@ import { MutationCards } from './ui/cards.js';
 import { Ecosystem } from './world/ecosystem.js';
 import { Bubbles } from './ui/bubbles.js';
 import { Director } from './story/director.js';
+import { Hall } from './ui/hall.js';
+import { LifeLog, buildSummary, strannikLine } from './dynasty/chronicle.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -54,6 +56,9 @@ async function boot() {
   const rng = new Rng(Date.now() % 100000);
   const bubbles = new Bubbles();
   const director = new Director({ lines, eco: ecosystem, player, bubbles, hud, audio, rng });
+  const hall = new Hall();
+  const lineageBook = [];     // Книга Рода: сводки всех прожитых жизней
+  let log = new LifeLog(1, true);
   const once = {};
   const onceHint = (k, text, sec = 6) => { if (once[k]) return; once[k] = true; hud.showHint(text, sec); };
   ecosystem.on('playerHurt', (c) => {
@@ -62,9 +67,14 @@ async function boot() {
     if (c.key === 'inker') onceHint('inker', 'В водорослях прячутся чернильники. Свечение их отпугивает', 7);
     if (c.key === 'thorn') onceHint('thorn', 'Колючники жалят при касании. Их ест только острая челюсть или кислота', 7);
   });
-  ecosystem.on('playerBite', () => audio.bite());
+  ecosystem.on('playerBite', (c) => {
+    audio.bite(); log.bites++;
+    if (c.def.behavior === 'hunter' && ecosystem.kin('daughter').some((d) => d.pos.distanceTo(c.pos) < 6)) log.protectedDaughter = true;
+  });
+  ecosystem.on('shove', () => log.shoved++);
   ecosystem.on('killed', (c, by) => {
-    if (by === player) { player.kills++; audio.kill(); onceHint('meat', 'Останки — тоже еда. Подбери их', 5); }
+    if (by === player) { player.kills++; log.kills[c.key] = (log.kills[c.key] || 0) + 1; audio.kill(); onceHint('meat', 'Останки — тоже еда. Подбери их', 5); }
+    if (c.kin && by && c.def.behavior === 'daughter') log.daughtersLost++;
     if (c.kin && by) { audio.kinLost(); hud.toast(c.def.behavior === 'daughter' ? 'Дочь погибла' : 'Родственница погибла', 2.6); player.lostDaughters = (player.lostDaughters || 0) + 1; }
   });
   ecosystem.on('ink', () => audio.ink());
@@ -119,6 +129,8 @@ async function boot() {
   // ---------- еда ----------
   function onEat(kind, f, at) {
     const grew = player.feed(f);
+    log.ate[kind] = (log.ate[kind] || 0) + 1;
+    if (player.size === 3) log.maturity = true;
     effects.burst(at, kind === 'algae' ? '#8dff9a' : '#ffe39a', 10, 2.5, 0.3);
     audio.eat(kind);
     S.tut.eaten++;
@@ -144,6 +156,7 @@ async function boot() {
         S.choosing = false;
         player.dna = 0;
         player.addMutation(m.id);
+        log.mutations.push(m.id); log.firstOfLine.push(m.id);
         audio.mutate();
         effects.ring(player.pos, '#7ff7ff', 50, 6, 0.6);
         effects.burst(player.pos, '#ffffff', 26, 4, 0.4, 1.2);
@@ -182,6 +195,7 @@ async function boot() {
     audio.divide();
     bubbles.say(d, 'Дочь', d.trait.name, d.trait.fx.golden ? '#ffd88a' : '#a8fff0', 3);
     S.divisions = (S.divisions || 0) + 1;
+    log.divisions++;
     if (S.divisions === 1) setTimeout(() => hud.toast('«Из одной — две. Так жизнь спорит со смертью.»', 4.5, true), 1200);
     if (S.divisions === 1) setTimeout(() => hud.showHint('Дочери — твоё будущее. Наследницей станет только та, что доживёт до твоей смерти', 7), 6000);
     if (d.trait.fx.golden) setTimeout(() => hud.toast('«Эта... Береги её.»', 4, true), 3200);
@@ -203,34 +217,99 @@ async function boot() {
     camera.shake = player.deathCause === 'age' ? 0 : 0.4;
   }
 
-  function endLife() {
+  // ---------- Чертог Корней ----------
+  const hallUi = $('hallUi');
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  function fadeTo(v, sec) { return new Promise((res) => { S.fade = { from: renderer.fade, to: v, t: 0, dur: sec, res }; }); }
+  async function sline(text, ms = 0) {
+    $('slineText').textContent = `«${text}»`;
+    $('sline').classList.add('on');
+    audio.tone(110, 0.8, 'sine', 0.05, 1.05);
+    if (ms) { await wait(ms); $('sline').classList.remove('on'); await wait(500); }
+  }
+
+  async function endLife() {
     S.lifeEnded = true;
-    const cause = { age: 'Угасла от старости.', hunger: 'Умерла от голода.', shell: player.lastHitBy ? `Погибла: ${player.lastHitBy}.` : 'Погибла.' }[player.deathCause] || '';
-    $('lifeEndTitle').textContent = player.deathCause === 'age' ? 'Жизнь прожита' : 'Жизнь оборвалась';
-    $('lifeEndText').textContent = `${cause} Поколение ${player.lineage.generation}. Мутаций в роду: ${player.lineage.mutations.length}.`;
-    const list = $('heirList');
-    list.innerHTML = '';
     const daughters = ecosystem.kin('daughter');
-    const relatives = ecosystem.kin('relative');
-    const options = daughters.length ? daughters : relatives.sort((a, b) => a.pos.distanceTo(player.pos) - b.pos.distanceTo(player.pos)).slice(0, 1);
+    const relatives = ecosystem.kin('relative').sort((a, b) => a.pos.distanceTo(player.pos) - b.pos.distanceTo(player.pos));
+    const options = daughters.length ? daughters : relatives.slice(0, 1);
+    const zone = zoneAt(player.pos.x, player.pos.z);
+    const summary = buildSummary(log, { player, daughtersAlive: daughters.length, zone }, rng);
+    const prev = book[lineageBook.length - 1];
+    const firstHall = lineageBook.length === 0;
+    lineageBook.push(summary);
+    const line = strannikLine(lines, summary, { log, noHeirs: !daughters.length, relative: relatives.length > 0 }, prev, rng);
+
+    await fadeTo(1, 0.9);
+    renderer.view(hall.scene, hall.camera);
+    hall.prepareEnv(renderer.gl);
+    hall.enter();
+    S.mode = 'hall';
+    hud.show(false);
+    bubbles.clear();
+    audio.hallMusic(true);
+    $('hallPage').classList.remove('hidden');
+    $('heirPage').classList.add('hidden');
+    $('btnTurn').classList.add('hidden');
+    ['sumL1', 'sumL2', 'sumL3'].forEach((id) => $(id).classList.remove('on'));
+    $('sumTitle').textContent = summary.title;
+    $('sumL1').textContent = summary.lines[0];
+    $('sumL2').textContent = summary.lines[1];
+    $('sumL3').textContent = summary.lines[2];
+    hallUi.classList.add('hidden');
+    await fadeTo(0, 1.4);
+
+    if (firstHall) {
+      for (const l of lines.hall.first) await sline(l, 2600);
+    }
+    hallUi.classList.remove('hidden');
+    for (const id of ['sumL1', 'sumL2', 'sumL3']) { await wait(800); $(id).classList.add('on'); audio.tone(660, 0.3, 'sine', 0.03, 1.1); }
+    await wait(700);
+    if (!firstHall) sline(line);
+    await wait(900);
+    $('btnTurn').classList.remove('hidden');
+    await new Promise((res) => { $('btnTurn').onclick = res; });
+    audio.click();
+    $('sline').classList.remove('on');
+
+    // страница наследниц
+    $('hallPage').classList.add('hidden');
+    $('heirPage').classList.remove('hidden');
+    if (firstHall) sline(lines.hall.firstTurn);
     $('heirQ').textContent = daughters.length ? 'Кем вернёшься?' : relatives.length ? 'Дочерей не осталось. Но род жив в дальней родственнице.' : 'Род прервался.';
     $('btnNextLife').classList.toggle('hidden', options.length > 0);
-    for (const h of options) {
-      const b = document.createElement('button');
-      b.className = 'heir' + (h.trait?.fx.golden ? ' gold' : '');
-      b.innerHTML = '<span class="hc"></span><h3></h3><p></p><small></small>';
-      b.querySelector('h3').textContent = h.def.behavior === 'daughter' ? 'Дочь' : 'Родственница';
-      b.querySelector('p').textContent = h.trait ? h.trait.name : 'Без особых черт';
-      b.querySelector('small').textContent = h.trait ? h.trait.desc : '';
-      b.addEventListener('click', () => continueAs(h));
-      list.appendChild(b);
-    }
-    $('lifeEnd').classList.remove('hidden');
+    const list = $('heirList');
+    list.innerHTML = '';
+    const picked = await new Promise((res) => {
+      for (const h of options) {
+        const b = document.createElement('button');
+        b.className = 'heir' + (h.trait?.fx.golden ? ' gold' : '');
+        b.innerHTML = '<span class="hc"></span><h3></h3><p></p><small></small>';
+        b.querySelector('h3').textContent = h.def.behavior === 'daughter' ? 'Дочь' : 'Родственница';
+        b.querySelector('p').textContent = h.trait ? h.trait.name : 'Без особых черт';
+        b.querySelector('small').textContent = h.trait ? h.trait.desc : '';
+        b.addEventListener('click', () => res(h));
+        list.appendChild(b);
+      }
+      $('btnNextLife').onclick = () => res(null);
+      // в кружках карточек — живые модели наследниц
+      cards.showModels([...list.querySelectorAll('.hc')].map((el, i) => ({ el, mutations: player.lineage.mutations, golden: !!options[i].trait?.fx.golden })));
+    });
+    cards.hideModels();
+    audio.click();
+    $('sline').classList.remove('on');
+    if (firstHall) { await wait(300); await sline(lines.hall.firstBye, 2200); }
+    hallUi.classList.add('hidden');
+    await fadeTo(1, 1.0);
+    audio.hallMusic(false);
+    renderer.view(scene, camera.cam);
+    S.mode = 'play';
+    hud.show(true);
+    if (picked) continueAs(picked); else restartGeneration();
+    await fadeTo(0, 1.2);
   }
 
   function continueAs(heir) {
-    audio.click();
-    $('lifeEnd').classList.add('hidden');
     const blood = player.reachedMaturity;
     player.lineage.generation++;
     player.newLife({ trait: heir.trait, bloodMemory: blood });
@@ -241,17 +320,34 @@ async function boot() {
     ecosystem.remove(heir);
     // остальные дочери вырастают и живут сами — теперь это родственницы
     for (const d of ecosystem.kin('daughter')) { d.def.behavior = 'relative'; d.def.name = 'Родственница'; d.pickWander(15, 85); }
+    log = new LifeLog(player.lineage.generation, false);
     finishRebirth();
   }
 
-  $('btnNextLife').addEventListener('click', () => {
-    audio.click();
-    $('lifeEnd').classList.add('hidden');
+  function restartGeneration() {
     player.newLife({ trait: player.trait });
     player.pos.set(rng.float(-8, 8), 0, 20 + rng.float(-4, 4));
     player.vel.set(0, 0, 0);
+    log = new LifeLog(player.lineage.generation, lineageBook.length === 0);
     finishRebirth(true);
+  }
+
+  // Книга Рода в меню паузы
+  $('btnBook').addEventListener('click', () => {
+    audio.click();
+    const listEl = $('bookList');
+    listEl.innerHTML = '';
+    if (!lineageBook.length) { const p = document.createElement('p'); p.textContent = 'Пока ни одной страницы. Первая жизнь ещё продолжается.'; listEl.appendChild(p); }
+    for (const e of lineageBook.slice().reverse()) {
+      const d = document.createElement('div'); d.className = 'book-entry';
+      const h = document.createElement('h3'); h.textContent = e.title;
+      d.appendChild(h);
+      for (const l of e.lines) { const p = document.createElement('p'); p.textContent = l; d.appendChild(p); }
+      listEl.appendChild(d);
+    }
+    $('lineageBook').classList.remove('hidden');
   });
+  $('btnBookClose').addEventListener('click', () => { audio.click(); $('lineageBook').classList.add('hidden'); });
 
   function finishRebirth(restart = false) {
     camera.snap(player.pos);
@@ -294,7 +390,7 @@ async function boot() {
     });
   }
 
-  addEventListener('resize', () => { renderer.resize(); cradle.resize(); effects.resize(); });
+  addEventListener('resize', () => { renderer.resize(); cradle.resize(); effects.resize(); hall.resize(); if (S.mode === 'hall') renderer.view(hall.scene, hall.camera); });
 
   // ---------- цикл ----------
   let last = performance.now();
@@ -308,6 +404,18 @@ async function boot() {
     const frozen = S.paused || S.choosing || S.lifeEnded || S.dying > 0 || (S.mode !== 'title' && isPortrait());
     const wdt = frozen ? 0 : dt;
 
+    if (S.fade) {
+      S.fade.t += dt;
+      const k = Math.min(1, S.fade.t / S.fade.dur);
+      renderer.fade = S.fade.from + (S.fade.to - S.fade.from) * k;
+      if (k >= 1) { const r = S.fade.res; S.fade = null; r(); }
+    }
+    if (S.mode === 'hall') {
+      hall.update(dt);
+      renderer.render(S.time);
+      cards.update(dt);
+      return;
+    }
     if (S.mode === 'title') {
       titleT += dt;
       const a = titleT * 0.05;
@@ -352,6 +460,11 @@ async function boot() {
         director.update(wdt);
         food.update(wdt, { x: player.pos.x, z: player.pos.z, radius: player.radius, canEat: player.canEat, pull: true }, onEat);
         if (player.dna >= player.dnaNeed && !S.choosing) offerMutation();
+        const ardan = ecosystem.founders.ardan;
+        if (ardan && ardan.pos.distanceTo(player.pos) < 6) log.nearArdan += wdt;
+        if (director.flags.neighbors) log.sawNeighbors = true;
+        if (player.shell < player.shellMax * 0.15 && player.lastHitBy) { if (log.lowSince < 0) log.lowSince = S.time; }
+        else if (log.lowSince >= 0) { if (S.time - log.lowSince > 3) log.escapes++; log.lowSince = -1; }
         if (player.reserve >= player.divideCost) onceHint('divide', input.touch ? 'Запас полон — нажми кнопку деления внизу, чтобы родить дочь' : 'Запас полон — нажми E или кнопку внизу, чтобы родить дочь', 7);
         if (player.dead && !S.dying && !S.lifeEnded) beginDeath();
       } else {

@@ -15,7 +15,11 @@ export class Director {
     this.time = 0;
     this.tzarraSaidGen = 0;
 
-    eco.on('shove', (c) => { if (c.key === 'garr') this.say(c, this.rng.pick(this.lines.garr), 6); });
+    eco.on('shove', (c) => {
+      if (c.key !== 'garr') return;
+      if (!this.flags.garrLine) { this.flags.garrLine = true; this.say(c, this.lines.neighbors.garr, 0); }
+      else this.say(c, this.rng.pick(this.lines.garr), 6);
+    });
     eco.on('ardanShows', (c) => this.say(c, this.rng.pick(this.lines.ardan), 10));
     eco.on('tzarraNear', (c) => {
       if (this.tzarraSaidGen === this.player.lineage.generation) return;
@@ -47,8 +51,6 @@ export class Director {
     const p = this.player;
     const garr = this.eco.spawnFounder('garr', this.around(11, Math.PI * 0.8), p.radiusFor(Math.min(3, p.size + 1)));
     garr.state = 'shove'; garr.cd = 4;
-    const origShove = () => this.say(garr, this.lines.neighbors.garr, 0);
-    this.eco.handlers.shove = (c) => { if (c === garr && !this.flags.garrLine) { this.flags.garrLine = true; origShove(); } else if (c.key === 'garr') this.say(c, this.rng.pick(this.lines.garr), 6); };
     this.at(1.2, () => { const s = this.eco.spawnFounder('silve', this.around(9, -Math.PI / 2), 0.62); s.wander.set(0, 0, 0); });
     this.at(2.8, () => {
       const a = this.eco.spawnFounder('ardan', this.around(7, Math.PI / 2), 0.6);

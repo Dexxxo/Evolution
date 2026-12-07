@@ -132,6 +132,35 @@ export class Audio {
   divide() { this.tone(330, 0.6, 'sine', 0.1, 1.5); this.tone(440, 0.5, 'sine', 0.06, 1.5, 0.15); this.bell(990, 0.04); }
   death() { this.tone(220, 2.2, 'sine', 0.12, 0.35); this.tone(110, 2.5, 'triangle', 0.06, 0.5, 0.2); }
   kinLost() { this.tone(392, 0.8, 'sine', 0.08, 0.6); this.tone(311, 1.0, 'sine', 0.06, 0.6, 0.25); }
+  // Чертог Корней: музыкальная шкатулка и скрип дерева, эмбиент мира приглушён
+  hallMusic(on) {
+    if (!this.ctx) return;
+    const c = this.ctx, now = c.currentTime;
+    this.musicBus.gain.cancelScheduledValues(now);
+    this.musicBus.gain.linearRampToValueAtTime(on ? this.vol.music * 0.25 : this.vol.music, now + 1.5);
+    clearInterval(this.boxTimer);
+    if (!on) return;
+    const notes = [659.3, 784, 880, 784, 659.3, 587.3, 523.3, 587.3];
+    const play = () => {
+      notes.forEach((f, i) => {
+        const t = c.currentTime + i * 0.42;
+        for (const [m, v] of [[1, 1], [3.01, 0.25], [5.2, 0.08]]) {
+          const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = f * m;
+          const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.06 * v, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
+          o.connect(g); g.connect(this.sfxBus); g.connect(this.verb); o.start(t); o.stop(t + 1.7);
+        }
+      });
+      // скрип дерева
+      const n = c.createOscillator(); n.type = 'sawtooth'; n.frequency.setValueAtTime(70, c.currentTime + 2);
+      n.frequency.linearRampToValueAtTime(52, c.currentTime + 2.8);
+      const ng = c.createGain(); ng.gain.setValueAtTime(0.0001, c.currentTime + 2); ng.gain.linearRampToValueAtTime(0.02, c.currentTime + 2.3); ng.gain.linearRampToValueAtTime(0.0001, c.currentTime + 2.9);
+      const lp = c.createBiquadFilter(); lp.type = 'bandpass'; lp.frequency.value = 400; lp.Q.value = 3;
+      n.connect(lp); lp.connect(ng); ng.connect(this.sfxBus); n.start(c.currentTime + 2); n.stop(c.currentTime + 3);
+    };
+    play();
+    this.boxTimer = setInterval(play, 7000);
+  }
+
   click() { this.tone(900, 0.05, 'sine', 0.05, 1.1); }
 
   setVolumes(v) {
