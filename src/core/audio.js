@@ -129,6 +129,9 @@ export class Audio {
   ink() { this.tone(90, 0.6, 'sawtooth', 0.04, 0.5); }
   slip() { this.tone(900, 0.2, 'sine', 0.05, 0.5); }
   suck() { this.tone(200, 0.4, 'sine', 0.06, 1.5); }
+  divide() { this.tone(330, 0.6, 'sine', 0.1, 1.5); this.tone(440, 0.5, 'sine', 0.06, 1.5, 0.15); this.bell(990, 0.04); }
+  death() { this.tone(220, 2.2, 'sine', 0.12, 0.35); this.tone(110, 2.5, 'triangle', 0.06, 0.5, 0.2); }
+  kinLost() { this.tone(392, 0.8, 'sine', 0.08, 0.6); this.tone(311, 1.0, 'sine', 0.06, 0.6, 0.25); }
   click() { this.tone(900, 0.05, 'sine', 0.05, 1.1); }
 
   setVolumes(v) {

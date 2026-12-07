@@ -19,19 +19,23 @@ export class Player {
     this.vel = new THREE.Vector3();
     this.heading = Math.PI; // смотрит на север (-Z)
     this.lineage = { generation: 1, mutations: [], affinities: {} };
+    this.traitBook = null; // задаётся из main: { byId }
     this.light = new THREE.PointLight('#9ff6ea', 7, 8, 1.8);
     scene.add(this.light);
     this.newLife();
   }
 
   // Новая жизнь: наследница получает все мутации рода, но начинает маленькой (закон 2).
-  newLife() {
-    const m = this.book.stats(this.lineage.mutations);
-    this.mod = m;
+  newLife(heir = {}) {
+    this.trait = heir.trait || null;
+    this.bloodMemory = !!heir.bloodMemory;
+    this.recalc();
+    const m = this.mod;
+    this.reachedMaturity = false;
     this.size = 1;
     this.growth = 0;
     this.dna = 0;
-    this.dnaNeed = BASE.dnaFirst * Math.pow(BASE.dnaMul, this.lineage.mutations.length);
+    this.dnaNeed = this.calcDnaNeed();
     this.satiety = 100;
     this.reserve = 0;
     this.age = 0;
@@ -50,7 +54,21 @@ export class Player {
     this.body.setMutations(this.lineage.mutations);
     this.body.setScale(SIZE_RADIUS[1]);
     this.visualScale = SIZE_RADIUS[1];
+    this.body.object.visible = true;
+    this.body.mu.uRim.value.set(this.mod.golden ? '#ffe3a0' : '#a8fff0');
   }
+
+  // мутации рода + врождённая черта + «кровь помнит»
+  recalc() {
+    const m = this.book.stats(this.lineage.mutations);
+    for (const k of ['dnaGain', 'biteMul', 'hot', 'divideCost', 'affMul', 'dnaNeed', 'golden']) m[k] = m[k] || 0;
+    if (this.trait) for (const [k, v] of Object.entries(this.trait.fx)) m[k] = (m[k] || 0) + v;
+    if (this.bloodMemory) m.shell += 0.15;
+    this.mod = m;
+  }
+
+  calcDnaNeed() { return BASE.dnaFirst * Math.pow(BASE.dnaMul, this.lineage.mutations.length) * (1 + this.mod.dnaNeed); }
+  get divideCost() { return BASE.reserveMax + this.mod.divideCost; }
 
   calcShellMax() {
     const sizeK = [0, 1, 1.5, 2][this.size];
@@ -69,19 +87,19 @@ export class Player {
   radiusFor(size) { return SIZE_RADIUS[size]; }
   biteDamage() {
     const age = this.ageStage() === 'old' ? 0.85 : 1;
-    return this.mod.bite * age * (1 + (this.size - 1) * 0.25);
+    return this.mod.bite * age * (1 + (this.size - 1) * 0.25) * (1 + this.mod.biteMul);
   }
 
   addMutation(id) {
     this.lineage.mutations.push(id);
     const m = this.book.byId[id];
-    for (const [k, v] of Object.entries(m.aff || {})) this.lineage.affinities[k] = (this.lineage.affinities[k] || 0) + v;
+    for (const [k, v] of Object.entries(m.aff || {})) this.lineage.affinities[k] = (this.lineage.affinities[k] || 0) + v * (1 + this.mod.affMul);
     const before = this.shellMax;
-    this.mod = this.book.stats(this.lineage.mutations);
+    this.recalc();
     this.shellMax = this.calcShellMax();
     this.shell += Math.max(0, this.shellMax - before);
     this.life = BASE.life * (1 + this.mod.life);
-    this.dnaNeed = BASE.dnaFirst * Math.pow(BASE.dnaMul, this.lineage.mutations.length);
+    this.dnaNeed = this.calcDnaNeed();
     this.body.setMutations(this.lineage.mutations);
     this.body.sprout(id);
   }
@@ -89,17 +107,18 @@ export class Player {
   // food: { satiety, dna, growth }
   feed(food) {
     const young = this.ageStage() === 'young' ? 1.25 : this.ageStage() === 'old' ? 0.75 : 1;
-    this.dna += food.dna * young;
+    this.dna += food.dna * young * (1 + this.mod.dnaGain);
     this.growth += food.growth;
     const room = 100 - this.satiety;
     const add = Math.min(room, food.satiety);
     this.satiety += add;
     const extra = food.satiety - add;
-    this.reserve = Math.min(BASE.reserveMax, this.reserve + (extra + food.satiety * 0.35) * (1 + this.mod.reserve));
+    this.reserve = Math.min(BASE.reserveMax, this.reserve + (extra * 0.8 + food.satiety * 0.22) * (1 + this.mod.reserve));
     this.body.state.bite = 1;
     let grew = false;
     if (this.size < 3 && this.growth >= SIZE_GROWTH[this.size + 1]) {
       this.size++;
+      if (this.size === 3) this.reachedMaturity = true;
       const before = this.shellMax;
       this.shellMax = this.calcShellMax();
       this.shell += this.shellMax - before;

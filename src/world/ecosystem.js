@@ -56,6 +56,22 @@ export class Ecosystem {
     return c;
   }
 
+  // родня игрока: дочь или родственница (живут в мире как обычные существа)
+  spawnKin(player, pos, trait, behavior) {
+    const def = { name: behavior === 'daughter' ? 'Дочь' : 'Родственница', palette: 'player', mutations: player.lineage.mutations.slice(), hp: 12, speed: 3.8, behavior };
+    const c = new Creature(def, 'kin', pos, this.rng, { radius: behavior === 'daughter' ? 0.36 : 0.55 });
+    c.kin = true;
+    c.trait = trait;
+    c.grow = behavior === 'daughter' ? 0 : 1;
+    if (trait && trait.fx.golden) c.body.mu.uRim.value.set('#ffe3a0');
+    c.object.scale.setScalar(1);
+    this.scene.add(c.object);
+    this.creatures.push(c);
+    return c;
+  }
+
+  kin(behavior) { return this.creatures.filter((c) => c.alive && c.kin && (!behavior || c.def.behavior === behavior)); }
+
   remove(c) {
     this.scene.remove(c.object);
     c.body.dispose();
@@ -63,6 +79,7 @@ export class Ecosystem {
   }
 
   canPlayerBite(p, c) {
+    if (c.kin) return false;
     if (c.founder) return !!p.mod.bite;
     if (!p.mod.bite && !p.mod.acid) return false;
     for (const need of c.def.needs || []) {
@@ -100,7 +117,7 @@ export class Ecosystem {
   kill(c, by) {
     if (!c.alive && c.dead) return;
     c.alive = false; c.dead = true;
-    const [m0, m1] = c.def.meat || [2, 3];
+    const [m0, m1] = c.kin ? [1, 1] : (c.def.meat || [2, 3]);
     const n = this.rng.int(m0, m1);
     for (let i = 0; i < n; i++) {
       const a = this.rng.float(0, Math.PI * 2), r = this.rng.float(0.2, c.radius);
@@ -109,7 +126,7 @@ export class Ecosystem {
     this.effects.burst(c.pos, '#ff9a8a', 26, 4, 0.45, 1.2);
     this.emit('killed', c, by);
     this.remove(c);
-    this.respawn.push({ key: c.key, zone: c.zoneHome, t: 25 });
+    if (!c.kin) this.respawn.push({ key: c.key, zone: c.zoneHome, t: 25 });
   }
 
   update(dt, player) {
@@ -194,7 +211,7 @@ export class Ecosystem {
       p.vel.addScaledVector(dir, 5);
     }
     // кислота обжигает всех, кто касается
-    if (p.mod.acid && !c.founder) { if (c.damage(p.mod.acid * dt)) { this.kill(c, p); return; } }
+    if (p.mod.acid && !c.founder && !c.kin) { if (c.damage(p.mod.acid * dt)) { this.kill(c, p); return; } }
     // укус игрока
     if (p.mod.bite && p.biteCd <= 0 && this.canPlayerBite(p, c)) {
       const toC = new THREE.Vector3().subVectors(c.pos, p.pos).setY(0).normalize();
@@ -215,7 +232,7 @@ export class Ecosystem {
   suckTarget(p) {
     let best = null, bd = Infinity;
     for (const c of this.creatures) {
-      if (!c.alive || c.founder || c.radius < p.radius * 0.9) continue;
+      if (!c.alive || c.founder || c.kin || c.radius < p.radius * 0.9) continue;
       const d = c.pos.distanceTo(p.pos) - c.radius - p.radius;
       if (d < 1.2 && d < bd) { bd = d; best = c; }
     }

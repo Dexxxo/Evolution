@@ -16,6 +16,7 @@ export class Hud {
     this.toastEl = $('toast');
     this.dashBtn = $('btnDash');
     this.dashCd = $('dashCd');
+    if (matchMedia('(pointer: coarse)').matches) $('divideKey').style.display = 'none';
     this.buildHelix();
     this.last = {};
     this.toastTimer = 0;
@@ -41,7 +42,22 @@ export class Hud {
 
   set(key, val, fn) { if (this.last[key] !== val) { this.last[key] = val; fn(val); } }
 
-  update(p, dt) {
+  update(p, dt, daughters = []) {
+    const resOff = Math.round(276.5 * (1 - Math.min(1, p.reserve / p.divideCost)));
+    this.set('res', resOff, (v) => (document.getElementById('reserveRing').style.strokeDashoffset = v));
+    const ready = p.reserve >= p.divideCost && daughters.length < 3 && !p.dead;
+    this.set('ready', ready, (v) => document.getElementById('btnDivide').classList.toggle('ready', v));
+    const sig = daughters.map((d) => (d.trait ? d.trait.id : '') + (d.danger > 0 ? '!' : '')).join(',');
+    this.set('daughters', sig, () => {
+      const box = document.getElementById('daughters');
+      box.innerHTML = '';
+      for (const d of daughters) {
+        const el = document.createElement('i');
+        el.className = 'dot' + (d.trait?.fx.golden ? ' gold' : '') + (d.danger > 0 ? ' danger' : '');
+        el.title = d.trait ? `${d.trait.name}: ${d.trait.desc}` : 'Дочь';
+        box.appendChild(el);
+      }
+    });
     const shellPct = Math.round((p.shell / p.shellMax) * 100);
     this.set('shell', shellPct, (v) => (this.shell.style.width = v + '%'));
     const foodPct = Math.round(p.satiety);

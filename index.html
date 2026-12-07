@@ -26,7 +26,7 @@
     <h1>Эволюция</h1>
     <p class="title-sub">Эпизод 1 · Шесть искр</p>
     <button id="btnStart" class="btn-main">Начать</button>
-    <p class="title-note">Сборка для проверки · шаг 3 из 8: мир, мутации, существа и бой</p>
+    <p class="title-note">Сборка для проверки · шаг 4 из 8: полный цикл жизни, дочери и наследницы</p>
   </div>
 </div>
 
@@ -60,6 +60,12 @@
     </svg>
     <div class="dna-label">ДНК</div>
   </div>
+  <button id="btnDivide" class="divide" aria-label="Разделиться">
+    <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" class="dv-bg"/><circle cx="50" cy="50" r="44" class="dv-fg" id="reserveRing"/></svg>
+    <span class="dv-icon"><i></i><i></i></span>
+    <em id="divideKey">E</em>
+  </button>
+  <div class="daughters" id="daughters"></div>
   <div class="hint" id="hint"></div>
   <div class="toast" id="toast"></div>
   <div class="touch-buttons" id="touchButtons">
@@ -95,11 +101,13 @@
 </div>
 
 <div id="lifeEnd" class="overlay hidden">
-  <div class="panel">
+  <div class="panel wide">
     <h2 id="lifeEndTitle">Жизнь окончена</h2>
     <p id="lifeEndText"></p>
-    <p class="panel-note">Чертог Корней, сводка жизни и выбор наследницы появятся на шаге 5. Пока род продолжается сразу.</p>
-    <button class="btn-main" id="btnNextLife">Продолжить род</button>
+    <p class="heir-q" id="heirQ">Кем вернёшься?</p>
+    <div class="heirs" id="heirList"></div>
+    <button class="btn-main hidden" id="btnNextLife">Вернуться к началу поколения</button>
+    <p class="panel-note">Чертог Корней и сводка жизни появятся на шаге 5.</p>
   </div>
 </div>
 

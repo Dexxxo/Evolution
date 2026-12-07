@@ -142,7 +142,7 @@ Creature.prototype.behaviors = {
       // охота на пузырников
       let best = null, bd = 9;
       for (const c of ctx.prey) {
-        if (c === this || !c.alive || c.def.behavior !== 'grazer') continue;
+        if (c === this || !c.alive || !(c.def.behavior === 'grazer' || c.kin)) continue;
         const d = c.pos.distanceTo(this.pos);
         if (d < bd) { bd = d; best = c; }
       }
@@ -257,6 +257,37 @@ Creature.prototype.behaviors = {
       if (this.pos.distanceTo(this.wander) < 2 || this.rng.chance(dt * 0.04)) this.pickWander(25, 80);
       this.steer(this.wander, this.speed * 0.5, dt, 1);
     }
+  },
+
+  // дочь держится рядом с матерью и убегает от хищников
+  daughter(dt, ctx, p, toP) {
+    this.grow = Math.min(1, (this.grow || 0) + dt / 30);
+    this.radius = 0.36 + this.grow * 0.22;
+    this.body.setScale(this.radius);
+    const fearR = p.mod.kin ? 10 : 6;
+    for (const c of ctx.prey) {
+      if (c.alive && c.def.behavior === 'hunter' && c.pos.distanceTo(this.pos) < fearR) {
+        this.danger = 1.5;
+        this.flee(c.pos, this.speed * (p.mod.kin ? 1.5 : 1.15), dt);
+        return;
+      }
+    }
+    this.danger = Math.max(0, (this.danger || 0) - dt);
+    if (p.dead) { this.steer(this.pos, 0, dt); return; }
+    const a = this.slot + this.t * 0.15;
+    const dist = (p.mod.kin ? 2.2 : 3.2) + p.radius;
+    tmp.set(p.pos.x + Math.sin(a) * dist, 0, p.pos.z + Math.cos(a) * dist);
+    const far = toP > 7;
+    this.steer(tmp, far ? this.speed * 1.2 : this.speed * 0.6, dt, far ? 3 : 1.5);
+  },
+
+  // родственница: живёт сама, пасётся и убегает от хищников
+  relative(dt, ctx, p, toP) {
+    for (const c of ctx.prey) {
+      if (c.alive && c.def.behavior === 'hunter' && c.pos.distanceTo(this.pos) < 7) { this.flee(c.pos, this.speed * 1.2, dt); return; }
+    }
+    if (this.pos.distanceTo(this.wander) < 2 || this.rng.chance(dt * 0.04)) this.pickWander(12, 90);
+    this.steer(this.wander, this.speed * 0.5, dt, 1);
   },
 
   tzarra(dt, ctx, p, toP) {
