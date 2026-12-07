@@ -1,0 +1,24 @@
+{
+  "epoch": "I",
+  "unlockCircle2After": 3,
+  "list": [
+    { "id": "flagellum", "circle": 1, "kind": "peace", "name": "Жгутик", "effect": "Скорость +25%", "look": "Длинный хвост-нить бьётся при движении", "fx": { "speed": 0.25 }, "aff": { "agility": 2 } },
+    { "id": "cilia", "circle": 1, "kind": "peace", "name": "Реснички", "effect": "Резче поворот, скорость +10%", "look": "Живая бахрома по краю", "fx": { "speed": 0.10, "turn": 0.5 }, "aff": { "agility": 1, "pack": 1 } },
+    { "id": "dense", "circle": 1, "kind": "peace", "max": 3, "name": "Плотная оболочка", "effect": "Оболочка +30%", "look": "Край толще и темнее", "fx": { "shell": 0.30 }, "aff": { "endurance": 2 } },
+    { "id": "jaw", "circle": 1, "kind": "fight", "name": "Челюсть", "effect": "Можно кусать клетки и есть мясо", "look": "Два хитиновых клыка спереди", "fx": { "bite": 6 }, "aff": { "predator": 2 } },
+    { "id": "chloroplasts", "circle": 1, "kind": "peace", "name": "Хлоропласты", "effect": "Голод медленнее на 30%, на свету сытость растёт", "look": "Зелёные зёрна внутри", "fx": { "hunger": -0.30, "photo": 1 }, "aff": { "herbivore": 2, "light": 1 } },
+    { "id": "eyespot", "circle": 1, "kind": "peace", "name": "Глазок", "effect": "Видишь дальше, хищников — издалека", "look": "Красная блестящая точка спереди", "fx": { "view": 0.15 }, "aff": { "mind": 2 } },
+    { "id": "vacuole", "circle": 1, "kind": "peace", "name": "Вакуоль-запас", "effect": "Запас для деления копится на 25% быстрее", "look": "Прозрачный пузырь внутри", "fx": { "reserve": 0.25 }, "aff": { "pack": 2 } },
+
+    { "id": "spikes", "circle": 2, "kind": "fight", "name": "Шипы", "effect": "Кто кусает тебя, получает 5 урона", "look": "Иглы по всему телу", "fx": { "thorns": 5 }, "aff": { "strength": 1, "endurance": 1 } },
+    { "id": "dash", "circle": 2, "kind": "peace", "name": "Рывок", "effect": "Умение: бросок вперёд (пробел)", "look": "Второй сильный жгутик", "fx": { "dash": 1 }, "aff": { "agility": 2 } },
+    { "id": "glow", "circle": 2, "kind": "peace", "name": "Свечение", "effect": "Светишься во тьме, мелкие хищники пугаются", "look": "Мягкий голубой ореол", "fx": { "glow": 1 }, "aff": { "light": 2 } },
+    { "id": "sharp_jaw", "circle": 2, "kind": "fight", "requires": "jaw", "name": "Острая челюсть", "effect": "Укус вдвое сильнее", "look": "Крупные зазубренные клыки", "fx": { "bite": 6 }, "aff": { "predator": 2, "strength": 1 } },
+    { "id": "sucker", "circle": 2, "kind": "fight", "name": "Присоска", "effect": "Умение: прилипнуть и пить клетку крупнее себя", "look": "Хоботок с присоской", "fx": { "sucker": 1 }, "aff": { "parasite": 3 } },
+    { "id": "acid", "circle": 2, "kind": "fight", "name": "Кислотная оболочка", "effect": "Можно есть мёртвое, касание обжигает", "look": "Жёлто-зелёный блеск края", "fx": { "acid": 2 }, "aff": { "parasite": 1, "endurance": 1 } },
+    { "id": "slime", "circle": 2, "kind": "peace", "name": "Слизь", "effect": "30% шанс выскользнуть из укуса", "look": "Блестящая вторая плёнка", "fx": { "slip": 0.30 }, "aff": { "agility": 1, "coldblood": 1 } },
+    { "id": "longlife", "circle": 2, "kind": "peace", "name": "Долгая жизнь", "effect": "Срок жизни +30%", "look": "Внутри пульсирует золотой свет", "fx": { "life": 0.30 }, "aff": { "endurance": 2 } },
+    { "id": "kin", "circle": 2, "kind": "peace", "name": "Зов родни", "effect": "Дочери держатся ближе и лучше убегают", "look": "Узор из светлых пятен", "fx": { "kin": 1 }, "aff": { "pack": 2, "mind": 1 } },
+    { "id": "cold", "circle": 2, "kind": "peace", "name": "Холодная оболочка", "effect": "В холодной глубине голод не ускоряется", "look": "Синеватый оттенок", "fx": { "cold": 1 }, "aff": { "coldblood": 2 } }
+  ]
+}

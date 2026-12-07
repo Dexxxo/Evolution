@@ -1,0 +1,136 @@
+// Звук, синтезируемый прямо в браузере (Web Audio). Готовые файлы не нужны.
+// Включается только после первого нажатия игрока (так требуют браузеры).
+
+export class Audio {
+  constructor() {
+    this.ctx = null;
+    this.vol = { master: 0.8, music: 0.7, sfx: 0.8 };
+    this.zone = 'golden';
+  }
+
+  start() {
+    if (this.ctx) { this.ctx.resume?.(); return; }
+    try {
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    } catch { return; }
+    const c = this.ctx;
+    this.master = c.createGain(); this.master.gain.value = this.vol.master;
+    this.master.connect(c.destination);
+    this.musicBus = c.createGain(); this.musicBus.gain.value = this.vol.music; this.musicBus.connect(this.master);
+    this.sfxBus = c.createGain(); this.sfxBus.gain.value = this.vol.sfx; this.sfxBus.connect(this.master);
+    // общая «подводная» реверберация
+    this.verb = c.createConvolver();
+    this.verb.buffer = this.impulse(3.2, 2.6);
+    const verbGain = c.createGain(); verbGain.gain.value = 0.55;
+    this.verb.connect(verbGain); verbGain.connect(this.master);
+    this.startAmbient();
+  }
+
+  impulse(sec, decay) {
+    const c = this.ctx, len = c.sampleRate * sec;
+    const buf = c.createBuffer(2, len, c.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = buf.getChannelData(ch);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+    }
+    return buf;
+  }
+
+  // Эмбиент Колыбели: тёплый гул, медленные переливы аккордов, шум воды.
+  startAmbient() {
+    const c = this.ctx;
+    const out = c.createGain(); out.gain.value = 0.0;
+    out.gain.linearRampToValueAtTime(0.5, c.currentTime + 4);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 0.4;
+    lp.connect(out); out.connect(this.musicBus); out.connect(this.verb);
+    this.ambLP = lp;
+    // гул
+    const drones = [55, 82.4, 110];
+    for (const f of drones) {
+      const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+      const g = c.createGain(); g.gain.value = 0.11;
+      const lfo = c.createOscillator(); lfo.frequency.value = 0.05 + Math.random() * 0.07;
+      const lg = c.createGain(); lg.gain.value = 0.05;
+      lfo.connect(lg); lg.connect(g.gain);
+      o.connect(g); g.connect(lp); o.start(); lfo.start();
+    }
+    // шум воды
+    const noise = c.createBufferSource();
+    const nb = c.createBuffer(1, c.sampleRate * 4, c.sampleRate);
+    const nd = nb.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < nd.length; i++) { last = last * 0.985 + (Math.random() * 2 - 1) * 0.015; nd[i] = last * 6; }
+    noise.buffer = nb; noise.loop = true;
+    const ng = c.createGain(); ng.gain.value = 0.18;
+    noise.connect(ng); ng.connect(lp); noise.start();
+    // медленные аккорды-переливы
+    const chords = [[220, 277.2, 329.6, 440], [196, 246.9, 293.7, 392], [174.6, 220, 261.6, 349.2], [196, 261.6, 329.6, 392]];
+    let k = 0;
+    const playChord = () => {
+      if (!this.ctx) return;
+      const now = c.currentTime;
+      const ch = chords[k++ % chords.length];
+      ch.forEach((f, i) => {
+        const o = c.createOscillator(); o.type = i % 2 ? 'triangle' : 'sine';
+        o.frequency.value = f * (this.zone === 'edge' ? 0.5 : 1) * (1 + (Math.random() - 0.5) * 0.004);
+        const g = c.createGain(); g.gain.value = 0;
+        g.gain.linearRampToValueAtTime(0.035, now + 3 + i * 0.4);
+        g.gain.linearRampToValueAtTime(0, now + 11);
+        o.connect(g); g.connect(lp); g.connect(this.verb);
+        o.start(now); o.stop(now + 11.5);
+      });
+      // редкий «колокольчик»
+      if (Math.random() < 0.6) setTimeout(() => this.bell(ch[3] * 2, 0.03), 2000 + Math.random() * 4000);
+    };
+    playChord();
+    this.chordTimer = setInterval(playChord, 9000);
+  }
+
+  setZone(z) {
+    if (!this.ctx || z === this.zone) return;
+    this.zone = z;
+    const f = { golden: 1100, meadow: 900, edge: 520, rift: 380 }[z] || 900;
+    this.ambLP.frequency.linearRampToValueAtTime(f, this.ctx.currentTime + 3);
+  }
+
+  bell(freq, vol = 0.05) {
+    if (!this.ctx) return;
+    const c = this.ctx, now = c.currentTime;
+    for (const [m, v] of [[1, 1], [2.76, 0.4], [5.4, 0.15]]) {
+      const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = freq * m;
+      const g = c.createGain(); g.gain.setValueAtTime(vol * v, now); g.gain.exponentialRampToValueAtTime(0.0001, now + 3.5);
+      o.connect(g); g.connect(this.musicBus); g.connect(this.verb); o.start(now); o.stop(now + 3.6);
+    }
+  }
+
+  tone(freq, dur, type = 'sine', vol = 0.15, glide = 0, delay = 0) {
+    if (!this.ctx) return;
+    const c = this.ctx, now = c.currentTime + delay;
+    const o = c.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, now);
+    if (glide) o.frequency.exponentialRampToValueAtTime(freq * glide, now + dur);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(vol, now + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    o.connect(g); g.connect(this.sfxBus); g.connect(this.verb);
+    o.start(now); o.stop(now + dur + 0.05);
+  }
+
+  eat(kind) {
+    if (kind === 'algae') { this.tone(1200 + Math.random() * 300, 0.09, 'sine', 0.08, 1.6); this.tone(2400, 0.05, 'sine', 0.03, 1.2, 0.03); }
+    else { this.tone(700 + Math.random() * 200, 0.12, 'triangle', 0.09, 2.2); }
+  }
+  dnaFull() { [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.5, 'sine', 0.07, 1, i * 0.09)); }
+  mutate() { this.tone(180, 1.4, 'sine', 0.14, 3.2); this.tone(360, 1.2, 'triangle', 0.05, 3.0, 0.1); this.bell(880, 0.05); }
+  grow() { this.tone(220, 0.9, 'sine', 0.12, 1.5); this.bell(660, 0.05); }
+  hurt() { this.tone(90, 0.3, 'sine', 0.25, 0.5); }
+  dash() { this.tone(300, 0.25, 'triangle', 0.06, 0.3); }
+  click() { this.tone(900, 0.05, 'sine', 0.05, 1.1); }
+
+  setVolumes(v) {
+    Object.assign(this.vol, v);
+    if (!this.ctx) return;
+    this.master.gain.value = this.vol.master;
+    this.musicBus.gain.value = this.vol.music;
+    this.sfxBus.gain.value = this.vol.sfx;
+  }
+}

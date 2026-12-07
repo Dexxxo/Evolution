@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Эволюция</title>
+<meta name="claude:search" content="Эволюция — 3D-игра про эволюцию рода в фэнтези-мире. Игрок управляет живой клеткой в светящемся первобытном океане, ест водоросли и стайки искорок, растёт и выбирает мутации, которые меняют облик клетки. Похожа на клеточный этап Spore; работает в браузере на компьютере и телефоне.">
+<meta name="theme-color" content="#0b2b33">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+SC:wght@500;700&family=Alegreya+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.js" } }</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="loading" class="screen">
+  <div class="load-title">Эволюция</div>
+  <div class="load-bar"><i id="loadFill"></i></div>
+  <div class="load-note" id="loadNote">Мир пробуждается…</div>
+</div>
+
+<div id="title" class="screen hidden">
+  <div class="title-wrap">
+    <h1>Эволюция</h1>
+    <p class="title-sub">Эпизод 1 · Шесть искр</p>
+    <button id="btnStart" class="btn-main">Начать</button>
+    <p class="title-note">Сборка для проверки · шаг 2 из 8: мир, клетка, еда, рост и мутации</p>
+  </div>
+</div>
+
+<div id="hud" class="hidden">
+  <div class="hud-left">
+    <div class="portrait">
+      <svg viewBox="0 0 100 100" class="age-ring">
+        <circle cx="50" cy="50" r="44" class="ring-bg"/>
+        <circle cx="50" cy="50" r="44" class="ring-fg" id="ageRing"/>
+      </svg>
+      <div class="portrait-cell" id="portraitCell"></div>
+      <div class="size-pips" id="sizePips"><i></i><i></i><i></i></div>
+    </div>
+    <div class="bars">
+      <div class="bar shell"><span>Оболочка</span><b><i id="shellFill"></i></b></div>
+      <div class="bar food" id="foodBar"><span>Сытость</span><b><i id="foodFill"></i></b></div>
+    </div>
+  </div>
+  <div class="hud-right">
+    <div class="gen" id="genLabel">Поколение 1 · Род Безымянных</div>
+    <button id="btnPause" class="btn-icon" aria-label="Пауза"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg></button>
+  </div>
+  <div class="dna" id="dna">
+    <svg viewBox="0 0 300 40" preserveAspectRatio="none" class="helix">
+      <defs>
+        <linearGradient id="dnaGrad" x1="0" x2="1"><stop offset="0" stop-color="#7ff7ff"/><stop offset="1" stop-color="#ffe08a"/></linearGradient>
+        <clipPath id="dnaClip"><rect id="dnaClipRect" x="0" y="0" width="0" height="40"/></clipPath>
+      </defs>
+      <g class="helix-bg" id="helixBg"></g>
+      <g clip-path="url(#dnaClip)"><g class="helix-fg" id="helixFg"></g></g>
+    </svg>
+    <div class="dna-label">ДНК</div>
+  </div>
+  <div class="hint" id="hint"></div>
+  <div class="toast" id="toast"></div>
+  <div class="touch-buttons" id="touchButtons">
+    <button id="btnDash" class="tbtn hidden"><svg viewBox="0 0 24 24"><path d="M4 12h11M11 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><em id="dashCd"></em></button>
+  </div>
+</div>
+<div id="joyBase" class="joy-base"></div>
+<div id="joyKnob" class="joy-knob"></div>
+
+<div id="cards" class="overlay hidden">
+  <div class="cards-head">
+    <h2>Перемена</h2>
+    <p>Выбери, кем станет твой род</p>
+  </div>
+  <div class="cards-row" id="cardsRow"></div>
+</div>
+
+<div id="pause" class="overlay hidden">
+  <div class="panel">
+    <h2>Пауза</h2>
+    <button class="btn-main" id="btnResume">Продолжить</button>
+    <label class="opt">Громкость <input type="range" id="optVol" min="0" max="1" step="0.05" value="0.8"></label>
+    <label class="opt">Качество
+      <select id="optQuality"><option value="low">Низкое</option><option value="medium">Среднее</option><option value="high">Высокое</option></select>
+    </label>
+    <p class="panel-note">Мутации рода: <span id="pauseMuts">нет</span></p>
+  </div>
+</div>
+
+<div id="lifeEnd" class="overlay hidden">
+  <div class="panel">
+    <h2 id="lifeEndTitle">Жизнь окончена</h2>
+    <p id="lifeEndText"></p>
+    <p class="panel-note">Чертог Корней, сводка жизни и выбор наследницы появятся на шаге 5. Пока род продолжается сразу.</p>
+    <button class="btn-main" id="btnNextLife">Продолжить род</button>
+  </div>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
