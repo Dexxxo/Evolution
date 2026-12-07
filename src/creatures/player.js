@@ -29,6 +29,7 @@ export class Player {
   newLife(heir = {}) {
     this.trait = heir.trait || null;
     this.bloodMemory = !!heir.bloodMemory;
+    this.frost = 0;
     this.recalc();
     const m = this.mod;
     this.reachedMaturity = false;
@@ -64,6 +65,8 @@ export class Player {
     for (const k of ['dnaGain', 'biteMul', 'hot', 'divideCost', 'affMul', 'dnaNeed', 'golden']) m[k] = m[k] || 0;
     if (this.trait) for (const [k, v] of Object.entries(this.trait.fx)) m[k] = (m[k] || 0) + v;
     if (this.bloodMemory) m.shell += 0.15;
+    if (this.lineage.scale) m.dnaGain += 0.1; // Чешуя Ваэлора
+    if (this.lineage.ep2?.events?.bloom) m.divideCost -= 15; // Цветение
     this.mod = m;
   }
 
@@ -166,9 +169,10 @@ export class Player {
     }
 
     // движение с инерцией
-    const max = this.maxSpeed * (this.dashT > 0 ? 3 : 1);
+    const chill = 1 - (this.frost || 0) * 0.0055;
+    const max = this.maxSpeed * chill * (this.dashT > 0 ? 3 : 1);
     const accel = 9 * (1 + this.mod.turn);
-    const want = new THREE.Vector3(move.x, 0, move.y).multiplyScalar(this.maxSpeed);
+    const want = new THREE.Vector3(move.x, 0, move.y).multiplyScalar(this.maxSpeed * chill);
     this.vel.x += (want.x - this.vel.x) * Math.min(1, dt * (this.dashT > 0 ? 1 : accel * 0.35));
     this.vel.z += (want.z - this.vel.z) * Math.min(1, dt * (this.dashT > 0 ? 1 : accel * 0.35));
     const sp = this.vel.length();
@@ -183,7 +187,7 @@ export class Player {
       this.vel.z -= (this.pos.z / r) * k * 14 * dt;
       pushed = true;
     }
-    if (zoneAt(this.pos.x, this.pos.z) === 'rift' || this.pos.z < -110) {
+    if (!this.riftOpen && (zoneAt(this.pos.x, this.pos.z) === 'rift' || this.pos.z < -110)) {
       this.vel.z += 16 * dt * clamp((-this.pos.z - 105) / 10, 0, 1);
       if (this.pos.z < -108) pushed = 'rift';
     }

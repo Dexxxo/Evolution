@@ -19,6 +19,6 @@
     { "id": "slime", "circle": 2, "kind": "peace", "name": "Слизь", "effect": "30% шанс выскользнуть из укуса", "look": "Блестящая вторая плёнка", "fx": { "slip": 0.30 }, "aff": { "agility": 1, "coldblood": 1 } },
     { "id": "longlife", "circle": 2, "kind": "peace", "name": "Долгая жизнь", "effect": "Срок жизни +30%", "look": "Внутри пульсирует золотой свет", "fx": { "life": 0.30 }, "aff": { "endurance": 2 } },
     { "id": "kin", "circle": 2, "kind": "peace", "name": "Зов родни", "effect": "Дочери держатся ближе и лучше убегают", "look": "Узор из светлых пятен", "fx": { "kin": 1 }, "aff": { "pack": 2, "mind": 1 } },
-    { "id": "cold", "circle": 2, "kind": "peace", "name": "Холодная оболочка", "effect": "В холодной глубине голод не ускоряется", "look": "Синеватый оттенок", "fx": { "cold": 1 }, "aff": { "coldblood": 2 } }
+    { "id": "cold", "circle": 2, "kind": "peace", "name": "Холодная оболочка", "effect": "Иней Скверны копится втрое медленнее", "look": "Синеватый оттенок", "fx": { "cold": 1 }, "aff": { "coldblood": 2 } }
   ]
 }

@@ -53,6 +53,7 @@ export class Ecosystem {
     this.scene.add(c.object);
     this.creatures.push(c);
     this.founders[key] = c;
+    if (key === 'morg') c.riftOk = true;
     return c;
   }
 
@@ -79,7 +80,7 @@ export class Ecosystem {
   }
 
   canPlayerBite(p, c) {
-    if (c.kin) return false;
+    if (c.kin || c.frozen) return false;
     if (c.founder) return !!p.mod.bite;
     if (!p.mod.bite && !p.mod.acid) return false;
     for (const need of c.def.needs || []) {
@@ -123,10 +124,10 @@ export class Ecosystem {
       const a = this.rng.float(0, Math.PI * 2), r = this.rng.float(0.2, c.radius);
       this.food.addMeat(c.pos.x + Math.cos(a) * r, c.pos.z + Math.sin(a) * r);
     }
-    this.effects.burst(c.pos, '#ff9a8a', 26, 4, 0.45, 1.2);
+    this.effects.burst(c.pos, c.house === 'morg' ? '#a35cff' : '#ff9a8a', 26, 4, 0.45, 1.2);
     this.emit('killed', c, by);
     this.remove(c);
-    if (!c.kin) this.respawn.push({ key: c.key, zone: c.zoneHome, t: 25 });
+    if (!c.kin && !c.house && this.data.species[c.key]) this.respawn.push({ key: c.key, zone: c.zoneHome, t: 25 });
   }
 
   update(dt, player) {
@@ -201,7 +202,7 @@ export class Ecosystem {
 
   // касание игрока и существа
   contact(c, p, dt) {
-    if (p.dead) return;
+    if (p.dead || c.frozen) return;
     // колючник жалит
     if (c.def.touch && c.cd <= 0) {
       c.cd = 1;

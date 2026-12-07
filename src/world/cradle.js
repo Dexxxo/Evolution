@@ -59,6 +59,7 @@ export class Cradle {
     this.buildSource();
     this.buildRift();
     this.buildTree();
+    this.buildBlight();
     this.buildParticles();
     if (quality.rays) this.buildRays();
   }
@@ -167,8 +168,8 @@ export class Cradle {
           float rd = length(rp * vec2(1.0, 0.6));
           float crack = smoothstep(0.08, 0.0, abs(snoise(vec3(p*0.07, uTime*0.05)) ) - 0.02);
           float riftGlow = exp(-rd*0.03);
-          col = mix(col, col*vec3(0.5,0.35,0.8), smoothstep(90.0, 30.0, rd));
-          col += uRift * (crack * riftGlow * 1.6 + exp(-rd*0.06)*0.8);
+          col = mix(col, col*vec3(0.3,0.22,0.5), smoothstep(90.0, 30.0, rd));
+          col += uRift * (crack * riftGlow * 0.85 + exp(-rd*0.06)*0.4);
           gl_FragColor = vec4(col * uDim, 1.0);
           #include <fog_fragment>
         }
@@ -389,6 +390,53 @@ export class Cradle {
     this.riftLight = new THREE.PointLight('#a35cff', 500, 70, 1.5);
     this.riftLight.position.set(WORLD.rift.x, WORLD.floorY - 2, WORLD.rift.y + 20);
     this.scene.add(this.riftLight);
+  }
+
+  // Лужи Скверны в Разломе: чёрно-лиловая слизь с застывшими искрами внутри.
+  buildBlight() {
+    const rng = this.rng;
+    this.blight = [];
+    const spots = [[-30, -118, 7], [-8, -128, 9], [18, -114, 6], [36, -126, 8], [-46, -112, 5], [4, -110, 4.5], [-20, -133, 5], [48, -112, 4.5]];
+    const u = { uTime: { value: 0 } };
+    this.uniformsToTick.push(u);
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, uniforms: u,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+      fragmentShader: `varying vec2 vUv; uniform float uTime; ${NOISE3}
+        void main(){
+          vec2 q = vUv - 0.5; float r = length(q) * 2.0;
+          float edge = r + snoise(vec3(q * 5.0, uTime * 0.15)) * 0.18;
+          float body = smoothstep(1.0, 0.75, edge);
+          vec3 col = mix(vec3(0.02, 0.0, 0.05), vec3(0.16, 0.04, 0.28), smoothstep(0.9, 0.2, edge));
+          // застывшие искры внутри
+          vec2 g = q * 28.0; vec2 id = floor(g); vec2 f = fract(g) - 0.5;
+          float h = fract(sin(dot(id, vec2(12.9898, 78.233))) * 43758.5453);
+          float star = step(0.86, h) * smoothstep(0.22, 0.0, length(f)) * (0.5 + 0.5 * sin(uTime * 2.0 + h * 40.0));
+          col += vec3(0.75, 0.55, 1.0) * star * 1.6 * body;
+          float rim = smoothstep(0.7, 0.95, edge) * body;
+          col += vec3(0.5, 0.2, 1.0) * rim * 0.9;
+          gl_FragColor = vec4(col, body * 0.92);
+        }`,
+    });
+    for (const [x, z, r] of spots) {
+      const m = new THREE.Mesh(new THREE.CircleGeometry(r, 40), mat);
+      m.rotation.x = -Math.PI / 2;
+      m.rotation.z = rng.float(0, 6.28);
+      m.position.set(x, this.heightAt(x, z) + 0.12, z);
+      m.renderOrder = 2;
+      this.group.add(m);
+      this.blight.push({ x, z, r });
+    }
+  }
+
+  // насколько клетка в Скверне: 0 — нет, 1 — в самой середине лужи
+  blightAt(x, z) {
+    let k = 0;
+    for (const b of this.blight) {
+      const d = Math.hypot(x - b.x, z - b.z);
+      if (d < b.r) k = Math.max(k, 1 - (d / b.r) * 0.5);
+    }
+    return k;
   }
 
   // Затопленное Древо: огромный тёмный ствол с корнями и тусклыми золотыми прожилками.

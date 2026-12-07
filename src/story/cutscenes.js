@@ -322,4 +322,135 @@ export class Cutscenes {
       },
     });
   }
+
+  // ---------------- К-03 «Чёрная клетка» ----------------
+  // Край Разлома. Изумрудная клетка пасётся у трещины, из тьмы поднимается глава Дома Морга,
+  // касается её — та застывает. Морг говорит с игроком. Из глубины поднимается огромная тень.
+  k03(L, morgName = 'Морг') {
+    const { scene, camera, player, effects, audio, cradle, renderer } = this;
+    const cam = camera.cam;
+    camera.free = true;
+    const exposure = renderer.gl.toneMappingExposure;
+    const setMood = (m) => { cradle.mood = m; renderer.gl.toneMappingExposure = exposure * (1 - m * 0.4); };
+    const p0 = player.pos.clone();
+    const from = cam.position.clone();
+    const fwd = new THREE.Vector3(0, 0, -1);
+    const side = new THREE.Vector3(1, 0, 0);
+    const at = (f, s, y = 0) => p0.clone().addScaledVector(fwd, f).addScaledVector(side, s).setY(y);
+    // жертва
+    const victim = new CellBody(PALETTES.tzarra, 7, { detail: 4 });
+    victim.setMutations(['cilia', 'chloroplasts']);
+    victim.setScale(0.62);
+    const vPos = at(7, 2.5);
+    victim.object.position.copy(vPos);
+    scene.add(victim.object);
+    const shards = new THREE.Group();
+    const shardMat = new THREE.MeshPhysicalMaterial({ color: '#2a0f40', emissive: new THREE.Color('#6a2aff'), emissiveIntensity: 0.7, roughness: 0.15, metalness: 0.2, clearcoat: 1 });
+    for (let i = 0; i < 16; i++) {
+      const c = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.62, 5), shardMat);
+      const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.7 - 0.1, Math.random() - 0.5).normalize();
+      c.position.copy(dir).multiplyScalar(0.58);
+      c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      c.scale.setScalar(0.001);
+      shards.add(c);
+    }
+    victim.object.add(shards);
+    // Морг
+    const morg = new CellBody(PALETTES.morg, 11, { detail: 4 });
+    morg.setMutations(['spikes', 'dense', 'dense']);
+    morg.setScale(1.1);
+    morg.mu.uRim.value.set('#5a2a8a');
+    morg.mu.uInner.value.set('#0c0614');
+    const eyes = new THREE.Group();
+    for (const sx of [-1, 1]) {
+      const e = sparkMesh('#b070ff');
+      e.position.set(sx * 0.3, 0.3, 0.9);
+      e.rotation.z = sx * -0.35;
+      e.scale.set(0.34, 0.12, 0.32);
+      e.userData.u.uPulse.value = 0.9;
+      eyes.add(e);
+    }
+    morg.object.add(eyes);
+    const mStart = at(17, -3, -3.5);
+    morg.object.position.copy(mStart);
+    scene.add(morg.object);
+    // тень из глубины: огромная тёмная клетка с двумя тусклыми глазами
+    const giant = new CellBody(PALETTES.morg, 21, { detail: 5 });
+    giant.setMutations(['dense', 'dense', 'dense', 'jaw']);
+    giant.setScale(15);
+    giant.mu.uRim.value.set('#8a4ad0');
+    giant.mu.uInner.value.set('#050208');
+    const gEyes = new THREE.Group();
+    for (const sx of [-1, 1]) {
+      const e = sparkMesh('#ff6a3a');
+      e.position.set(sx * 0.32, 0.25, 0.92);
+      e.scale.set(0.45, 0.16, 0.4);
+      e.userData.u.uPulse.value = 0;
+      gEyes.add(e);
+    }
+    giant.object.add(gEyes);
+    const gPos = at(36, -6, -50);
+    giant.object.position.copy(gPos);
+    giant.object.lookAt(p0.x, -10, p0.z);
+    scene.add(giant.object);
+    let frozen = 0;
+    const end = () => {
+      for (const b of [victim, morg, giant]) { scene.remove(b.object); b.dispose(); }
+      setMood(0); cradle.mood = null; cradle.fogOverride = null;
+      camera.free = false;
+      camera.snap(player.pos);
+    };
+    const look = new THREE.Vector3();
+    return this.run({
+      length: 30,
+      end,
+      steps: [
+        { t: 4.5, fn: () => audio.whisper(3) },
+        { t: 7.5, fn: () => { frozen = 0.001; audio.tone(70, 1.5, 'sawtooth', 0.04, 0.7); effects.burst(vPos, '#7a3aff', 30, 1.8, 0.4, 1.6); } },
+        { t: 11, fn: () => this.cine.say(L.morg1, morgName) },
+        { t: 15.5, fn: () => this.cine.say(L.morg2, morgName) },
+        { t: 19.5, fn: () => { this.cine.say(null); audio.tone(38, 6, 'sawtooth', 0.07, 0.6); } },
+        { t: 25.5, fn: () => this.cine.say(L.voice, 'Голос') },
+      ],
+      update: (t, dt) => {
+        const k = (a, b) => Math.min(1, Math.max(0, (t - a) / (b - a)));
+        const sm = (x) => x * x * (3 - 2 * x);
+        setMood(0.55 + sm(k(18, 24)) * 0.3);
+        // клетка пасётся, пока не застынет
+        victim.update(dt * (1 - Math.min(1, frozen)), new THREE.Vector3(0.2, 0, 0.3), frozen ? 0 : 0.3);
+        if (frozen) {
+          frozen = Math.min(1, frozen + dt * 0.45);
+          victim.mu.uAge.value = frozen * 0.6;
+          victim.mu.uInner.value.lerp(new THREE.Color('#1a0828'), dt * 0.8);
+          shards.children.forEach((c, i) => c.scale.setScalar(Math.max(0.001, Math.min(1, frozen * 1.6 - i * 0.04))));
+        } else victim.object.position.x = vPos.x + Math.sin(t * 0.7) * 0.4;
+        // Морг поднимается и подплывает
+        const up = sm(k(1.5, 7.2));
+        morg.object.position.lerpVectors(mStart, vPos.clone().add(new THREE.Vector3(-1.4, 0, -0.8)), up);
+        const toward = t < 9 ? victim.object.position : player.pos;
+        morg.object.lookAt(toward.x, morg.object.position.y, toward.z);
+        morg.update(dt, new THREE.Vector3(0, 0, 0.4 * (1 - up)), 0.15);
+        // гигант
+        const rise = sm(k(19, 24)) * (1 - sm(k(26, 30)));
+        giant.object.position.set(gPos.x, -55 + rise * 45, gPos.z);
+        cradle.fogOverride = t > 18.5 && t < 29 ? 0.009 : null;
+        giant.update(dt * 0.3, new THREE.Vector3(), 0.05);
+        gEyes.children.forEach((e) => (e.userData.u.uPulse.value = sm(k(21.5, 23)) * (1 - sm(k(26.5, 28.5))) * 1.6));
+        camera.shake = 0;
+        // камера
+        const a = sm(k(0, 3));
+        cam.position.lerpVectors(from, at(-2.5, 4.5, 4.5), a);
+        look.copy(vPos);
+        const c2 = sm(k(9, 12));
+        if (c2 > 0) { cam.position.lerp(at(5, 1.8, 1.6), c2); look.lerp(morg.object.position.clone().add(new THREE.Vector3(0, 0.3, 0)), c2); }
+        const c3 = sm(k(18.5, 22));
+        if (c3 > 0) {
+          const shake = (Math.sin(t * 37) + Math.sin(t * 23)) * 0.06 * (1 - sm(k(25, 28)));
+          cam.position.lerp(at(-6, 0, 7 + shake * 10), c3);
+          look.lerp(gPos.clone().setY(-22 + rise * 22), c3);
+        }
+        cam.lookAt(look);
+      },
+    });
+  }
 }

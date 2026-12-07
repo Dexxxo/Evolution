@@ -80,6 +80,12 @@ export class Creature {
   // ctx: { player, prey (другие существа), events }
   update(dt, ctx) {
     this.t += dt;
+    if (this.frozen) {
+      // Застывшая: не двигается, не меняется, только мерцает изнутри
+      this.vel.set(0, 0, 0);
+      if (this.active) { this.body.object.position.copy(this.pos); this.body.update(0.0001, this.vel, 0); }
+      return;
+    }
     this.cd = Math.max(0, this.cd - dt);
     this.fleeT = Math.max(0, this.fleeT - dt);
     this.lungeCd = Math.max(0, this.lungeCd - dt);
@@ -95,7 +101,7 @@ export class Creature {
     if (sp > max) { this.vel.x *= max / sp; this.vel.z *= max / sp; }
     const r = Math.hypot(this.pos.x, this.pos.z);
     if (r > WORLD.radius - 4) { this.vel.x -= (this.pos.x / r) * 6 * dt; this.vel.z -= (this.pos.z / r) * 6 * dt; }
-    if (this.pos.z < -100 && Math.abs(this.pos.x) < 70) this.vel.z += 6 * dt;
+    if (!this.riftOk && this.pos.z < -100 && Math.abs(this.pos.x) < 70) this.vel.z += 6 * dt;
     this.pos.addScaledVector(this.vel, dt);
     this.pos.y = Math.sin(this.t * 1.1) * 0.12 - this.hiddenK * 0.6;
 
@@ -142,12 +148,13 @@ Creature.prototype.behaviors = {
       // охота на пузырников
       let best = null, bd = 9;
       for (const c of ctx.prey) {
-        if (c === this || !c.alive || !(c.def.behavior === 'grazer' || c.kin)) continue;
+        if (c === this || !c.alive || c.frozen || !(c.def.behavior === 'grazer' || c.kin || (c.house && c.house !== 'garr' && c.house !== 'morg'))) continue;
         const d = c.pos.distanceTo(this.pos);
         if (d < bd) { bd = d; best = c; }
       }
       target = best;
     }
+    this.chasing = target && target !== p ? target : null;
     if (this.state === 'retreat') {
       this.flee(target ? target.pos : p.pos, this.speed * 0.7, dt);
       if (this.cd <= 0.3) this.state = 'idle';

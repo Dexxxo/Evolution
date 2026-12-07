@@ -7,6 +7,8 @@ export class Hud {
     this.shell = $('shellFill');
     this.food = $('foodFill');
     this.foodBar = $('foodBar');
+    this.frostBar = $('frostBar');
+    this.frostFill = $('frostFill');
     this.ring = $('ageRing');
     this.pips = [...$('sizePips').children];
     this.gen = $('genLabel');
@@ -62,6 +64,8 @@ export class Hud {
     this.set('shell', shellPct, (v) => (this.shell.style.width = v + '%'));
     const foodPct = Math.round(p.satiety);
     this.set('food', foodPct, (v) => { this.food.style.width = v + '%'; this.foodBar.classList.toggle('low', v < 20); });
+    const fr = Math.round(p.frost || 0);
+    this.set('frost', fr, (v) => { this.frostBar.classList.toggle('hidden', v < 1); this.frostBar.classList.toggle('high', v > 70); this.frostFill.style.width = v + '%'; });
     const ageOff = Math.round(276.5 * (1 - p.ageFrac));
     this.set('age', ageOff, (v) => (this.ring.style.strokeDashoffset = v));
     const stage = p.ageStage();

@@ -24,14 +24,14 @@
 <div id="title" class="screen hidden">
   <div class="title-wrap">
     <h1>Эволюция</h1>
-    <p class="title-sub">Эпизод 1 · Шесть искр</p>
+    <p class="title-sub" id="titleSub">Эпизод 1 · Шесть искр</p>
     <div class="title-menu">
       <button id="btnContinue" class="btn-main hidden">Продолжить</button>
       <p class="continue-note hidden" id="continueNote"></p>
       <button id="btnStart" class="btn-main">Новая игра</button>
       <button id="btnTitleSettings" class="btn-main ghost">Настройки</button>
     </div>
-    <p class="title-note">Эпизод 1 готов · сборка для проверки</p>
+    <p class="title-note">Эпизоды 1–2 · сборка для проверки</p>
   </div>
 </div>
 
@@ -48,6 +48,7 @@
     <div class="bars">
       <div class="bar shell"><span>Оболочка</span><b><i id="shellFill"></i></b></div>
       <div class="bar food" id="foodBar"><span>Сытость</span><b><i id="foodFill"></i></b></div>
+      <div class="bar frost hidden" id="frostBar"><span>Иней</span><b><i id="frostFill"></i></b></div>
     </div>
   </div>
   <div class="hud-right">
@@ -89,12 +90,12 @@
 </div>
 <div id="episodeEnd" class="overlay hidden">
   <div class="panel wide book">
-    <p class="ep-small">Эпизод 1 завершён</p>
-    <h2>Шесть искр</h2>
+    <p class="ep-small" id="epSmall">Эпизод 1 завершён</p>
+    <h2 id="epTitle">Шесть искр</h2>
     <p id="epStats"></p>
     <div class="book-list" id="epBook"></div>
-    <p class="ep-next">Далее: «Чёрная клетка»</p>
-    <button class="btn-main" id="btnEpContinue">Продолжить жить в Колыбели</button>
+    <p class="ep-next" id="epNext">Далее: «Чёрная клетка»</p>
+    <button class="btn-main" id="btnEpContinue">Начать эпизод 2</button>
     <button class="btn-main ghost" id="btnEpMenu">В главное меню</button>
   </div>
 </div>
@@ -114,10 +115,20 @@
     <h2>Пауза</h2>
     <button class="btn-main" id="btnResume">Продолжить</button>
     <button class="btn-main ghost" id="btnBook">Книга Рода</button>
+    <button class="btn-main ghost hidden" id="btnHouses">Дома Колыбели</button>
     <button class="btn-main ghost" id="btnPauseSettings">Настройки</button>
     <button class="btn-main ghost" id="btnToMenu">Выйти в меню</button>
     <p class="panel-note">Мутации рода: <span id="pauseMuts">нет</span></p>
     <p class="panel-note" id="saveNote">Игра сохраняется сама</p>
+  </div>
+</div>
+
+<div id="housesPanel" class="overlay hidden">
+  <div class="panel wide book">
+    <h2>Дома Колыбели</h2>
+    <p class="panel-note">Обиды и долги передаются дочерям. Со временем они понемногу стираются.</p>
+    <div class="book-list" id="housesList"></div>
+    <button class="btn-main" id="btnHousesClose">Закрыть</button>
   </div>
 </div>
 

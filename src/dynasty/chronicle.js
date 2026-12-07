@@ -22,6 +22,7 @@ const KILLER = {
   'Хваталка': (z) => `Съедена хваталкой ${z}`,
   'Чернильник': (z) => `Загрызена чернильником ${z}`,
   'Колючник': (z) => `Ужалена колючником ${z}`,
+  'Родня: Гарра': (z) => `Загрызена багровой роднёй Гарров ${z}`,
 };
 const KILLED_ACC = { grabber: 'хваталку', inker: 'чернильника', thorn: 'колючника', bubbler: 'пузырника' };
 
@@ -73,6 +74,7 @@ export function buildSummary(log, ctx, rng) {
   const lifeFrac = p.age / p.life;
   const epithets = [];
   if (p.deathCause === 'age') epithets.push([5, 'Старица']);
+  if (p.deathCause === 'frozen') epithets.push([9, 'Застывшая']);
   if ((log.kills.grabber || 0) >= 2) epithets.push([9, 'Пожирательница Хваталок']);
   if (log.totalKills >= 10) epithets.push([8, 'Зубастая']);
   if (ctx.daughtersAlive >= 3 && log.daughtersLost === 0) epithets.push([7, 'Мать Многих']);
@@ -92,6 +94,7 @@ export function buildSummary(log, ctx, rng) {
   let death;
   if (p.deathCause === 'age') death = `Угасла от старости ${loc}`;
   else if (p.deathCause === 'hunger') death = `Умерла от голода ${loc}`;
+  else if (p.deathCause === 'frozen') death = 'Застыла в Скверне у Разлома';
   else if (p.lastHitBy && KILLER[p.lastHitBy]) death = KILLER[p.lastHitBy](loc);
   else death = `Погибла ${loc}`;
 
@@ -135,6 +138,9 @@ export function buildSummary(log, ctx, rng) {
 export function strannikLine(lines, summary, ctx, prev, rng) {
   const h = lines.hall;
   if (ctx.noHeirs) return ctx.relative ? h.relative : h.extinct;
+  if (summary.cause === 'frozen' && h.frozen) return h.frozen;
+  if (ctx.houseKill && h.houseKill) return h.houseKill;
+  if (ctx.succession && h.succession) return h.succession;
   if (summary.cause === 'shell' && summary.killer === 'Колючник') return h.thorn;
   if (summary.cause === 'shell' && summary.killer) return prev && prev.cause === 'shell' && prev.killer ? h.predatorAgain : h.predator;
   if (summary.cause === 'age') return h.age;

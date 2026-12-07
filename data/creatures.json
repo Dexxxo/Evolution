@@ -1,31 +1,181 @@
 {
   "species": {
     "bubbler": {
-      "name": "Пузырник", "palette": "bubbler", "mutations": ["cilia", "vacuole", "vacuole"],
-      "radius": [0.55, 0.95], "hp": 14, "speed": 1.6, "behavior": "grazer",
-      "needs": ["jaw"], "meat": [2, 3], "zones": { "golden": 2, "meadow": 7, "edge": 1 }
+      "name": "Пузырник",
+      "palette": "bubbler",
+      "mutations": [
+        "cilia",
+        "vacuole",
+        "vacuole"
+      ],
+      "radius": [
+        0.55,
+        0.95
+      ],
+      "hp": 14,
+      "speed": 1.6,
+      "behavior": "grazer",
+      "needs": [
+        "jaw"
+      ],
+      "meat": [
+        2,
+        3
+      ],
+      "zones": {
+        "golden": 2,
+        "meadow": 7,
+        "edge": 1
+      }
     },
     "thorn": {
-      "name": "Колючник", "palette": "thorn", "mutations": ["spikes", "dense", "dense"],
-      "radius": [0.75, 0.95], "hp": 22, "speed": 0.5, "behavior": "drifter",
-      "touch": 4, "needs": ["sharp_jaw|acid"], "meat": [3, 4], "zones": { "meadow": 3, "edge": 4 }
+      "name": "Колючник",
+      "palette": "thorn",
+      "mutations": [
+        "spikes",
+        "dense",
+        "dense"
+      ],
+      "radius": [
+        0.75,
+        0.95
+      ],
+      "hp": 22,
+      "speed": 0.5,
+      "behavior": "drifter",
+      "touch": 4,
+      "needs": [
+        "sharp_jaw|acid"
+      ],
+      "meat": [
+        3,
+        4
+      ],
+      "zones": {
+        "meadow": 3,
+        "edge": 4
+      }
     },
     "grabber": {
-      "name": "Хваталка", "palette": "grabber", "mutations": ["tentacles", "flagellum", "eyespot", "dense"],
-      "radius": [1.0, 1.05], "hp": 30, "speed": 3.6, "behavior": "hunter",
-      "bite": 8, "lunge": 5, "sight": 10, "needs": ["sharp_jaw", "size2"], "meat": [4, 5], "zones": { "meadow": 1, "edge": 5 }
+      "name": "Хваталка",
+      "palette": "grabber",
+      "mutations": [
+        "tentacles",
+        "flagellum",
+        "eyespot",
+        "dense"
+      ],
+      "radius": [
+        1.0,
+        1.05
+      ],
+      "hp": 30,
+      "speed": 3.6,
+      "behavior": "hunter",
+      "bite": 8,
+      "lunge": 5,
+      "sight": 10,
+      "needs": [
+        "sharp_jaw",
+        "size2"
+      ],
+      "meat": [
+        4,
+        5
+      ],
+      "zones": {
+        "meadow": 1,
+        "edge": 5
+      }
     },
     "inker": {
-      "name": "Чернильник", "palette": "ink", "mutations": ["eyespot", "cilia", "jaw"],
-      "radius": [0.75, 0.8], "hp": 16, "speed": 4.2, "behavior": "ambusher",
-      "bite": 6, "needs": ["jaw"], "meat": [2, 3], "zones": { "meadow": 4, "edge": 2 }
+      "name": "Чернильник",
+      "palette": "ink",
+      "mutations": [
+        "eyespot",
+        "cilia",
+        "jaw"
+      ],
+      "radius": [
+        0.75,
+        0.8
+      ],
+      "hp": 16,
+      "speed": 4.2,
+      "behavior": "ambusher",
+      "bite": 6,
+      "needs": [
+        "jaw"
+      ],
+      "meat": [
+        2,
+        3
+      ],
+      "zones": {
+        "meadow": 4,
+        "edge": 2
+      }
     }
   },
   "founders": {
-    "garr":   { "name": "Гарр",   "palette": "garr",   "mutations": ["jaw", "flagellum", "spikes"], "behavior": "garr",   "sizeBonus": 1 },
-    "silve":  { "name": "Сильвэ", "palette": "silve",  "mutations": ["glow", "cilia"],              "behavior": "silve",  "sizeBonus": 0 },
-    "ardan":  { "name": "Ардан",  "palette": "ardan",  "mutations": ["flagellum", "eyespot", "kin"], "behavior": "ardan",  "sizeBonus": 0 },
-    "tzarra": { "name": "Тзарра", "palette": "tzarra", "mutations": ["dense", "dense", "chloroplasts"], "behavior": "tzarra", "sizeBonus": 0 }
+    "garr": {
+      "name": "Гарр",
+      "palette": "garr",
+      "mutations": [
+        "jaw",
+        "flagellum",
+        "spikes"
+      ],
+      "behavior": "garr",
+      "sizeBonus": 1
+    },
+    "silve": {
+      "name": "Сильвэ",
+      "palette": "silve",
+      "mutations": [
+        "glow",
+        "cilia"
+      ],
+      "behavior": "silve",
+      "sizeBonus": 0
+    },
+    "ardan": {
+      "name": "Ардан",
+      "palette": "ardan",
+      "mutations": [
+        "flagellum",
+        "eyespot",
+        "kin"
+      ],
+      "behavior": "ardan",
+      "sizeBonus": 0
+    },
+    "tzarra": {
+      "name": "Тзарра",
+      "palette": "tzarra",
+      "mutations": [
+        "dense",
+        "dense",
+        "chloroplasts"
+      ],
+      "behavior": "tzarra",
+      "sizeBonus": 0
+    },
+    "morg": {
+      "name": "Морг",
+      "palette": "morg",
+      "mutations": [
+        "spikes",
+        "dense"
+      ],
+      "behavior": "morgHead",
+      "sizeBonus": 1
+    }
   },
-  "meat": { "satiety": 12, "dna": 6, "growth": 6, "life": 30 }
+  "meat": {
+    "satiety": 12,
+    "dna": 6,
+    "growth": 6,
+    "life": 30
+  }
 }

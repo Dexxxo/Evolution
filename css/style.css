@@ -72,6 +72,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .bar i { display: block; height: 100%; width: 100%; border-radius: 6px; transition: width .25s; }
 .bar.shell i { background: linear-gradient(90deg, #39d6a8, #a8fff0); box-shadow: 0 0 10px rgba(168,255,240,0.6); }
 .bar.food i { background: linear-gradient(90deg, #8fd14a, #e6ff8a); }
+.bar.frost i { background: linear-gradient(90deg, #6a2aff, #d6b8ff); box-shadow: 0 0 10px rgba(163,92,255,0.6); }
+.bar.frost.high i { animation: blink 0.8s infinite; }
 .bar.food.low i { background: linear-gradient(90deg, #d14a4a, #ff9a7a); animation: blink 0.8s infinite; }
 @keyframes blink { 50% { opacity: 0.35; } }
 

@@ -153,7 +153,7 @@ export class Food {
           const dx = it.x - eater.x, dz = it.z - eater.z;
           const rr = eater.radius + ALGAE.radius;
           if (dx * dx + dz * dz < rr * rr) {
-            it.alive = false; it.timer = ALGAE.respawn;
+            it.alive = false; it.timer = ALGAE.respawn / (this.bloom || 1);
             onEat('algae', ALGAE, new THREE.Vector3(it.x, it.y, it.z));
           } else if (eater.pull && dx * dx + dz * dz < (rr + 1.2) ** 2) {
             // фильтратор слегка подтягивает еду к себе
