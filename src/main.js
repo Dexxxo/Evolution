@@ -16,6 +16,9 @@ import { Bubbles } from './ui/bubbles.js';
 import { Director } from './story/director.js';
 import { Hall } from './ui/hall.js';
 import { LifeLog, buildSummary, strannikLine } from './dynasty/chronicle.js';
+import { ShadowPlay } from './story/shadowPlay.js';
+import { Cutscenes } from './story/cutscenes.js';
+import { Cine } from './ui/cine.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -28,7 +31,7 @@ function setLoad(p, note) { $('loadFill').style.width = Math.round(p * 100) + '%
 
 async function boot() {
   setLoad(0.1, 'Мир пробуждается…');
-  const [mutationsData, creaturesData, lines, traitsData] = await Promise.all(['data/mutations.json', 'data/creatures.json', 'data/lines/ep01.json', 'data/traits.json'].map((u) => fetch(u).then((r) => r.json())));
+  const [mutationsData, creaturesData, lines, traitsData, k00] = await Promise.all(['data/mutations.json', 'data/creatures.json', 'data/lines/ep01.json', 'data/traits.json', 'data/cutscenes/k00.json'].map((u) => fetch(u).then((r) => r.json())));
   const book = new MutationBook(mutationsData);
 
   const qualityName = store.get('quality', pickDefaultQuality());
@@ -64,6 +67,12 @@ async function boot() {
   const bubbles = new Bubbles();
   const director = new Director({ lines, eco: ecosystem, player, bubbles, hud, audio, rng });
   const hall = new Hall();
+  const cine = new Cine();
+  const shadow = new ShadowPlay(k00);
+  const cutscenes = new Cutscenes({ scene, camera, player, cradle, effects, audio, cine });
+  const seen = new Set(store.get('seen', []));
+  const markSeen = (id) => { seen.add(id); store.set('seen', [...seen]); };
+  const shouldSkip = (id) => settings.skip && seen.has(id);
   const lineageBook = [];     // Книга Рода: сводки всех прожитых жизней
   let log = new LifeLog(1, true);
   const once = {};
@@ -120,12 +129,36 @@ async function boot() {
     audio.click();
     if (store.get('save1', null)) { $('confirm').classList.remove('hidden'); return; }
     goLandscape();
-    startGame();
+    playIntro();
   });
 
-  function startGame(cont = false) {
+  async function playIntro() {
     $('title').classList.add('hidden');
-    S.mode = 'fadeIn';
+    S.mode = 'cine';
+    renderer.fade = 1;
+    if (!shouldSkip('k00')) {
+      cine.begin(() => shadow.stop(), false);
+      await shadow.start((text) => cine.say(text, 'Голос'));
+      cine.end();
+      markSeen('k00');
+    }
+    player.body.object.visible = true;
+    hud.show(false);
+    let played = false;
+    if (!shouldSkip('k01')) {
+      const p = cutscenes.k01(lines);
+      await fadeTo(0, 1.5);
+      await p;
+      markSeen('k01');
+      played = true;
+    }
+    startGame(false, played);
+  }
+
+  function startGame(cont = false, fromScene = false) {
+    $('title').classList.add('hidden');
+    S.mode = fromScene ? 'play' : 'fadeIn';
+    if (fromScene) renderer.fade = 0;
     S.fadeT = 0;
     player.body.object.visible = true;
     camera.snap(player.pos);
@@ -346,6 +379,38 @@ async function boot() {
     finishRebirth(true);
   }
 
+  // ---------- финал эпизода: К-02b «Глаза во тьме» ----------
+  async function playEnding() {
+    S.episodeDone = true;
+    saveGame();
+    S.mode = 'cine';
+    hud.show(false);
+    bubbles.clear();
+    await cutscenes.k02b(lines);
+    markSeen('k02b');
+    await fadeTo(1, 1.2);
+    $('epStats').textContent = `Поколений: ${player.lineage.generation} · мутаций в роду: ${player.lineage.mutations.length} · прожитых жизней в Книге Рода: ${lineageBook.length}`;
+    const listEl = $('epBook');
+    listEl.innerHTML = '';
+    for (const e of lineageBook) {
+      const d = document.createElement('div'); d.className = 'book-entry';
+      const h = document.createElement('h3'); h.textContent = e.title; d.appendChild(h);
+      for (const l of e.lines) { const q = document.createElement('p'); q.textContent = l; d.appendChild(q); }
+      listEl.appendChild(d);
+    }
+    $('episodeEnd').classList.remove('hidden');
+    audio.bell(392, 0.06); audio.bell(523, 0.05);
+  }
+  $('btnEpContinue').addEventListener('click', async () => {
+    audio.click();
+    $('episodeEnd').classList.add('hidden');
+    S.mode = 'play';
+    hud.show(true);
+    await fadeTo(0, 1.2);
+    saveGame();
+  });
+  $('btnEpMenu').addEventListener('click', () => { audio.click(); S.mode = 'play'; saveGame(); location.reload(); });
+
   // Книга Рода в меню паузы
   $('btnBook').addEventListener('click', () => {
     audio.click();
@@ -427,7 +492,7 @@ async function boot() {
       book: lineageBook,
       log: { ...log },
       flags: { neighbors: !!director.flags.neighbors, garrLine: !!director.flags.garrLine, tzarraSaidGen: director.tzarraSaidGen },
-      s: { divisions: S.divisions || 0, heirSpoke: !!S.heirSpoke, edgeWarned: S.edgeWarned, tut: S.tut },
+      s: { divisions: S.divisions || 0, heirSpoke: !!S.heirSpoke, edgeWarned: S.edgeWarned, tut: S.tut, episodeDone: !!S.episodeDone },
       once,
     };
   }
@@ -462,7 +527,7 @@ async function boot() {
     }
     lineageBook.push(...d.book);
     log = Object.assign(new LifeLog(p.lineage.generation, false), d.log);
-    S.divisions = d.s.divisions; S.heirSpoke = d.s.heirSpoke; S.edgeWarned = d.s.edgeWarned; Object.assign(S.tut, d.s.tut);
+    S.divisions = d.s.divisions; S.heirSpoke = d.s.heirSpoke; S.episodeDone = !!d.s.episodeDone; S.edgeWarned = d.s.edgeWarned; Object.assign(S.tut, d.s.tut);
     Object.assign(once, d.once);
   }
   setInterval(saveGame, 60000);
@@ -491,7 +556,7 @@ async function boot() {
     $('confirm').classList.add('hidden');
     try { localStorage.removeItem('evo.' + SAVE_KEY); } catch { /* нет хранилища */ }
     goLandscape();
-    startGame();
+    playIntro();
   });
 
   $('btnDash').addEventListener('touchstart', (e) => { input.actions.dash = true; e.preventDefault(); }, { passive: false });
@@ -509,7 +574,7 @@ async function boot() {
     });
   }
 
-  addEventListener('resize', () => { renderer.resize(); cradle.resize(); effects.resize(); hall.resize(); if (S.mode === 'hall') renderer.view(hall.scene, hall.camera); });
+  addEventListener('resize', () => { shadow.resize(); renderer.resize(); cradle.resize(); effects.resize(); hall.resize(); if (S.mode === 'hall') renderer.view(hall.scene, hall.camera); });
 
   // ---------- цикл ----------
   let last = performance.now();
@@ -533,6 +598,16 @@ async function boot() {
       hall.update(dt);
       renderer.render(S.time);
       cards.update(dt);
+      return;
+    }
+    if (S.mode === 'cine') {
+      shadow.update(dt);
+      cutscenes.update(dt);
+      cradle.update(dt, camera.free ? new THREE.Vector3(camera.cam.position.x, 0, camera.cam.position.z) : player.pos);
+      food.update(dt, null, () => {});
+      player.body.update(dt, player.vel, 0);
+      effects.update(dt);
+      if (!shadow.active) renderer.render(S.time);
       return;
     }
     if (S.mode === 'title') {
@@ -579,6 +654,7 @@ async function boot() {
         director.update(wdt);
         food.update(wdt, { x: player.pos.x, z: player.pos.z, radius: player.radius, canEat: player.canEat, pull: true }, onEat);
         if (player.dna >= player.dnaNeed && !S.choosing) offerMutation();
+        if (!S.episodeDone && player.lineage.generation >= 3 && player.size === 3 && player.lineage.mutations.length >= 4 && !player.dead) playEnding();
         const ardan = ecosystem.founders.ardan;
         if (ardan && ardan.pos.distanceTo(player.pos) < 6) log.nearArdan += wdt;
         if (director.flags.neighbors) log.sawNeighbors = true;
@@ -610,7 +686,7 @@ async function boot() {
     renderer.render(S.time);
   }
   requestAnimationFrame(frame);
-  window.__evo = { player, camera, cradle, food, renderer, S, scene, ecosystem, director, saveGame, snapshot };
+  window.__evo = { player, camera, cradle, food, renderer, S, scene, ecosystem, director, saveGame, snapshot, shadow, cutscenes, playEnding };
 }
 
 boot().catch((e) => {
