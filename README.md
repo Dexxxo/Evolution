@@ -7,6 +7,7 @@
 - Хроника эпох и события: [docs/CHRONICLE.md](docs/CHRONICLE.md)
 - Кат-сцены, выборы, концовки: [docs/STORY.md](docs/STORY.md)
 - 18 эпизодов и порядок разработки: [docs/ROADMAP.md](docs/ROADMAP.md)
+- План эпизода 1: [docs/episodes/01-shest-iskr.md](docs/episodes/01-shest-iskr.md)
 - Источники графики и звука: [docs/ASSETS.md](docs/ASSETS.md)
 
 Статус: проектирование. Следующий шаг — подробный план эпизода 1 «Шесть искр».
