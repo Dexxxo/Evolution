@@ -280,3 +280,23 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
 .heirs-page { width: auto; min-width: min(40vw, 360px); max-width: min(62vw, 700px); }
 .heir .hc { width: 76px; height: 76px; background: none !important; box-shadow: none !important; }
 @media (max-height: 520px) { .heir .hc { width: 52px; height: 52px; } }
+
+/* --- меню и настройки --- */
+.title-menu { display: grid; gap: 12px; justify-items: center; }
+.continue-note { margin: -4px 0 4px; font-size: 14px; color: var(--ink-dim); }
+.opt.check input { width: 26px; height: 26px; accent-color: var(--gold); }
+#settings, #confirm { z-index: 30; }
+.panel { max-height: 94vh; overflow-y: auto; }
+/* крупный текст */
+html.text-large .hint { font-size: clamp(19px, 4.2vw, 23px); }
+html.text-large .toast.voice { font-size: clamp(20px, 4.6vw, 26px); }
+html.text-large .bubble span { font-size: 18px; }
+html.text-large .page p { font-size: clamp(16px, 1.9vw, 20px); }
+html.text-large .sline span { font-size: clamp(20px, 2.6vw, 27px); }
+html.text-large .card .eff, html.text-large .heir p { font-size: 17px; }
+html.text-large .bar span, html.text-large .dna-label { font-size: 14px; }
+@media (max-height: 520px) { .title-menu { gap: 8px; } .title-menu .btn-main { min-height: 44px; font-size: 19px; padding: 6px 28px; } }
+#title { background: radial-gradient(ellipse at 50% 55%, rgba(4,20,24,0.5) 0%, rgba(4,20,24,0.78) 75%); }
+.continue-note { color: #cfe9e4; text-shadow: 0 1px 3px #000; }
+#settings, #confirm { background: rgba(3,14,18,0.86); }
+#settings .panel, #confirm .panel { background: rgba(6, 26, 32, 0.97); }

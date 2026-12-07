@@ -25,8 +25,13 @@
   <div class="title-wrap">
     <h1>Эволюция</h1>
     <p class="title-sub">Эпизод 1 · Шесть искр</p>
-    <button id="btnStart" class="btn-main">Начать</button>
-    <p class="title-note">Сборка для проверки · шаг 5 из 8: Чертог Корней, сводки жизней и Книга Рода</p>
+    <div class="title-menu">
+      <button id="btnContinue" class="btn-main hidden">Продолжить</button>
+      <p class="continue-note hidden" id="continueNote"></p>
+      <button id="btnStart" class="btn-main">Новая игра</button>
+      <button id="btnTitleSettings" class="btn-main ghost">Настройки</button>
+    </div>
+    <p class="title-note">Сборка для проверки · шаг 6 из 8: сохранение, меню и настройки</p>
   </div>
 </div>
 
@@ -93,11 +98,38 @@
     <h2>Пауза</h2>
     <button class="btn-main" id="btnResume">Продолжить</button>
     <button class="btn-main ghost" id="btnBook">Книга Рода</button>
-    <label class="opt">Громкость <input type="range" id="optVol" min="0" max="1" step="0.05" value="0.8"></label>
+    <button class="btn-main ghost" id="btnPauseSettings">Настройки</button>
+    <button class="btn-main ghost" id="btnToMenu">Выйти в меню</button>
+    <p class="panel-note">Мутации рода: <span id="pauseMuts">нет</span></p>
+    <p class="panel-note" id="saveNote">Игра сохраняется сама</p>
+  </div>
+</div>
+
+<div id="settings" class="overlay hidden">
+  <div class="panel">
+    <h2>Настройки</h2>
+    <label class="opt">Громкость <input type="range" id="optVol" min="0" max="1" step="0.05"></label>
+    <label class="opt">Музыка <input type="range" id="optMusic" min="0" max="1" step="0.05"></label>
+    <label class="opt">Звуки <input type="range" id="optSfx" min="0" max="1" step="0.05"></label>
     <label class="opt">Качество
       <select id="optQuality"><option value="low">Низкое</option><option value="medium">Среднее</option><option value="high">Высокое</option></select>
     </label>
-    <p class="panel-note">Мутации рода: <span id="pauseMuts">нет</span></p>
+    <label class="opt">Размер текста
+      <select id="optText"><option value="normal">Обычный</option><option value="large">Крупный</option></select>
+    </label>
+    <label class="opt check">Вибрация на телефоне <input type="checkbox" id="optVibrate"></label>
+    <label class="opt check">Пропускать уже виденные сцены <input type="checkbox" id="optSkip"></label>
+    <p class="panel-note hidden" id="qualityNote">Качество применится после перезапуска игры</p>
+    <button class="btn-main" id="btnSettingsClose">Готово</button>
+  </div>
+</div>
+
+<div id="confirm" class="overlay hidden">
+  <div class="panel">
+    <h2>Начать заново?</h2>
+    <p id="confirmText">Сохранённый род будет потерян навсегда.</p>
+    <button class="btn-main" id="btnConfirmYes">Да, начать заново</button>
+    <button class="btn-main ghost" id="btnConfirmNo">Нет</button>
   </div>
 </div>
 

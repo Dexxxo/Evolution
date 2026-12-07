@@ -51,7 +51,14 @@ async function boot() {
   const input = new Input($('game'), { joyBase: $('joyBase'), joyKnob: $('joyKnob') });
   hud.touch = input.touch;
   const audio = new Audio();
-  audio.setVolumes({ master: store.get('volume', 0.8) });
+  const settings = Object.assign({ volume: 0.8, music: 0.7, sfx: 0.8, text: 'normal', vibrate: true, skip: false }, store.get('settings', {}));
+  const applySettings = () => {
+    audio.setVolumes({ master: settings.volume, music: settings.music, sfx: settings.sfx });
+    document.documentElement.classList.toggle('text-large', settings.text === 'large');
+    store.set('settings', settings);
+  };
+  applySettings();
+  const buzz = (ms) => { if (settings.vibrate && input.touch) { try { navigator.vibrate?.(ms); } catch { /* нет вибрации */ } } };
   const cards = new MutationCards();
   const rng = new Rng(Date.now() % 100000);
   const bubbles = new Bubbles();
@@ -62,7 +69,7 @@ async function boot() {
   const once = {};
   const onceHint = (k, text, sec = 6) => { if (once[k]) return; once[k] = true; hud.showHint(text, sec); };
   ecosystem.on('playerHurt', (c) => {
-    audio.hurt(); camera.shake = 0.55;
+    audio.hurt(); camera.shake = 0.55; buzz(70);
     if (c.key === 'grabber') onceHint('grabber', 'Хваталки охотятся на маленьких. Уплывай к золотому свету — туда они не суются', 7);
     if (c.key === 'inker') onceHint('inker', 'В водорослях прячутся чернильники. Свечение их отпугивает', 7);
     if (c.key === 'thorn') onceHint('thorn', 'Колючники жалят при касании. Их ест только острая челюсть или кислота', 7);
@@ -75,7 +82,7 @@ async function boot() {
   ecosystem.on('killed', (c, by) => {
     if (by === player) { player.kills++; log.kills[c.key] = (log.kills[c.key] || 0) + 1; audio.kill(); onceHint('meat', 'Останки — тоже еда. Подбери их', 5); }
     if (c.kin && by && c.def.behavior === 'daughter') log.daughtersLost++;
-    if (c.kin && by) { audio.kinLost(); hud.toast(c.def.behavior === 'daughter' ? 'Дочь погибла' : 'Родственница погибла', 2.6); player.lostDaughters = (player.lostDaughters || 0) + 1; }
+    if (c.kin && by) { audio.kinLost(); buzz([60, 60, 120]); hud.toast(c.def.behavior === 'daughter' ? 'Дочь погибла' : 'Родственница погибла', 2.6); player.lostDaughters = (player.lostDaughters || 0) + 1; }
   });
   ecosystem.on('ink', () => audio.ink());
   ecosystem.on('slip', () => { audio.slip(); effects.burst(player.pos, '#d0fff8', 10, 3, 0.3); });
@@ -109,19 +116,24 @@ async function boot() {
   const isPortrait = () => portraitQuery.matches;
 
   $('btnStart').addEventListener('click', () => {
-    goLandscape();
     audio.start();
     audio.click();
+    if (store.get('save1', null)) { $('confirm').classList.remove('hidden'); return; }
+    goLandscape();
     startGame();
   });
 
-  function startGame() {
+  function startGame(cont = false) {
     $('title').classList.add('hidden');
     S.mode = 'fadeIn';
     S.fadeT = 0;
     player.body.object.visible = true;
     camera.snap(player.pos);
     hud.show(true);
+    if (cont) {
+      setTimeout(() => hud.toast(`Поколение ${player.lineage.generation}`, 3), 600);
+      return;
+    }
     setTimeout(() => hud.toast('Колыбель', 3), 600);
     setTimeout(() => hud.showHint(input.touch ? 'Веди пальцем по экрану, чтобы плыть' : 'Плыви: WASD или зажми мышь', 7), 2600);
   }
@@ -157,6 +169,7 @@ async function boot() {
         player.dna = 0;
         player.addMutation(m.id);
         log.mutations.push(m.id); log.firstOfLine.push(m.id);
+        setTimeout(saveGame, 100);
         audio.mutate();
         effects.ring(player.pos, '#7ff7ff', 50, 6, 0.6);
         effects.burst(player.pos, '#ffffff', 26, 4, 0.4, 1.2);
@@ -307,6 +320,7 @@ async function boot() {
     hud.show(true);
     if (picked) continueAs(picked); else restartGeneration();
     await fadeTo(0, 1.2);
+    saveGame();
   }
 
   function continueAs(heir) {
@@ -367,14 +381,119 @@ async function boot() {
     $('pause').classList.toggle('hidden', !v);
     if (v) {
       $('pauseMuts').textContent = player.lineage.mutations.map((id) => book.byId[id].name).join(', ') || 'нет';
-      $('optQuality').value = store.get('quality', qualityName);
+      saveGame();
+      $('saveNote').textContent = 'Род сохранён';
     }
   }
   $('btnPause').addEventListener('click', () => { audio.click(); setPause(true); });
   $('btnResume').addEventListener('click', () => { audio.click(); setPause(false); });
-  $('optVol').value = store.get('volume', 0.8);
-  $('optVol').addEventListener('input', (e) => { const v = +e.target.value; audio.setVolumes({ master: v }); store.set('volume', v); });
-  $('optQuality').addEventListener('change', (e) => { store.set('quality', e.target.value); location.reload(); });
+  $('btnToMenu').addEventListener('click', () => { audio.click(); saveGame(); location.reload(); });
+
+  // ---------- настройки ----------
+  function openSettings() {
+    $('optVol').value = settings.volume; $('optMusic').value = settings.music; $('optSfx').value = settings.sfx;
+    $('optQuality').value = store.get('quality', qualityName);
+    $('optText').value = settings.text;
+    $('optVibrate').checked = settings.vibrate;
+    $('optSkip').checked = settings.skip;
+    $('settings').classList.remove('hidden');
+  }
+  $('btnPauseSettings').addEventListener('click', () => { audio.click(); openSettings(); });
+  $('btnTitleSettings').addEventListener('click', () => { audio.start(); audio.click(); openSettings(); });
+  $('btnSettingsClose').addEventListener('click', () => { audio.click(); $('settings').classList.add('hidden'); });
+  for (const [id, key] of [['optVol', 'volume'], ['optMusic', 'music'], ['optSfx', 'sfx']]) {
+    $(id).addEventListener('input', (e) => { settings[key] = +e.target.value; applySettings(); });
+  }
+  $('optText').addEventListener('change', (e) => { settings.text = e.target.value; applySettings(); });
+  $('optVibrate').addEventListener('change', (e) => { settings.vibrate = e.target.checked; applySettings(); buzz(40); });
+  $('optSkip').addEventListener('change', (e) => { settings.skip = e.target.checked; applySettings(); });
+  $('optQuality').addEventListener('change', (e) => {
+    store.set('quality', e.target.value);
+    if (S.mode === 'title') location.reload(); else $('qualityNote').classList.remove('hidden');
+  });
+
+  // ---------- сохранение ----------
+  const SAVE_KEY = 'save1';
+  function snapshot() {
+    const p = player;
+    const fx = (c) => ({ x: +c.pos.x.toFixed(2), z: +c.pos.z.toFixed(2) });
+    return {
+      v: 1, episode: 1, savedAt: Date.now(),
+      lineage: p.lineage,
+      trait: p.trait ? p.trait.id : null, bloodMemory: p.bloodMemory,
+      player: { size: p.size, growth: p.growth, dna: p.dna, satiety: p.satiety, reserve: p.reserve, age: p.age, shell: p.shell, heading: p.heading, reachedMaturity: p.reachedMaturity, ...fx(p) },
+      kin: ecosystem.kin().map((c) => ({ b: c.def.behavior, trait: c.trait ? c.trait.id : null, grow: c.grow || 0, slot: c.slot || 0, ...fx(c) })),
+      founders: Object.fromEntries(Object.entries(ecosystem.founders).filter(([, c]) => c.alive).map(([k, c]) => [k, { ...fx(c), r: c.radius, hx: c.home.x, hz: c.home.z }])),
+      book: lineageBook,
+      log: { ...log },
+      flags: { neighbors: !!director.flags.neighbors, garrLine: !!director.flags.garrLine, tzarraSaidGen: director.tzarraSaidGen },
+      s: { divisions: S.divisions || 0, heirSpoke: !!S.heirSpoke, edgeWarned: S.edgeWarned, tut: S.tut },
+      once,
+    };
+  }
+  function saveGame() {
+    if (S.mode !== 'play' || player.dead || S.dying > 0 || S.lifeEnded) return;
+    store.set(SAVE_KEY, snapshot());
+  }
+  function restore(d) {
+    const p = player;
+    p.lineage = d.lineage;
+    p.newLife({ trait: d.trait ? traitById[d.trait] : null, bloodMemory: d.bloodMemory });
+    Object.assign(p, { size: d.player.size, growth: d.player.growth, dna: d.player.dna, satiety: d.player.satiety, reserve: d.player.reserve, age: d.player.age, heading: d.player.heading, reachedMaturity: d.player.reachedMaturity });
+    p.pos.set(d.player.x, 0, d.player.z);
+    p.shellMax = p.calcShellMax();
+    p.shell = Math.min(p.shellMax, d.player.shell);
+    p.visualScale = p.radius;
+    p.body.setScale(p.radius);
+    for (const k of d.kin) {
+      const c = ecosystem.spawnKin(p, { x: k.x, z: k.z }, k.trait ? traitById[k.trait] : null, k.b);
+      c.grow = k.grow; c.slot = k.slot;
+      if (k.b === 'relative') c.pickWander(15, 85);
+    }
+    if (d.flags.neighbors) {
+      director.flags.neighbors = true;
+      director.flags.garrLine = d.flags.garrLine;
+      director.tzarraSaidGen = d.flags.tzarraSaidGen;
+      for (const [key, f] of Object.entries(d.founders)) {
+        const c = ecosystem.spawnFounder(key, { x: f.x, z: f.z }, f.r);
+        c.home.set(f.hx, 0, f.hz);
+        if (key === 'silve') c.wander.set(0, 0, 0);
+      }
+    }
+    lineageBook.push(...d.book);
+    log = Object.assign(new LifeLog(p.lineage.generation, false), d.log);
+    S.divisions = d.s.divisions; S.heirSpoke = d.s.heirSpoke; S.edgeWarned = d.s.edgeWarned; Object.assign(S.tut, d.s.tut);
+    Object.assign(once, d.once);
+  }
+  setInterval(saveGame, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
+  addEventListener('pagehide', saveGame);
+
+  // главное меню: продолжить или начать заново
+  const saved = store.get(SAVE_KEY, null);
+  if (saved && saved.v === 1) {
+    $('btnContinue').classList.remove('hidden');
+    const dt = new Date(saved.savedAt);
+    const pad = (n) => String(n).padStart(2, '0');
+    $('continueNote').textContent = `Поколение ${saved.lineage.generation} · мутаций ${saved.lineage.mutations.length} · ${pad(dt.getDate())}.${pad(dt.getMonth() + 1)} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+    $('continueNote').classList.remove('hidden');
+    $('btnStart').classList.add('ghost');
+  }
+  $('btnContinue').addEventListener('click', () => {
+    goLandscape();
+    audio.start(); audio.click();
+    try { restore(saved); } catch (e) { console.error('Сохранение повреждено', e); }
+    startGame(true);
+  });
+  $('btnConfirmNo').addEventListener('click', () => { audio.click(); $('confirm').classList.add('hidden'); });
+  $('btnConfirmYes').addEventListener('click', () => {
+    audio.click();
+    $('confirm').classList.add('hidden');
+    try { localStorage.removeItem('evo.' + SAVE_KEY); } catch { /* нет хранилища */ }
+    goLandscape();
+    startGame();
+  });
+
   $('btnDash').addEventListener('touchstart', (e) => { input.actions.dash = true; e.preventDefault(); }, { passive: false });
   $('btnDash').addEventListener('click', () => (input.actions.dash = true));
   $('btnSuck').addEventListener('touchstart', (e) => { input.actions.sucker = true; e.preventDefault(); }, { passive: false });
@@ -491,7 +610,7 @@ async function boot() {
     renderer.render(S.time);
   }
   requestAnimationFrame(frame);
-  window.__evo = { player, camera, cradle, food, renderer, S, scene, ecosystem, director };
+  window.__evo = { player, camera, cradle, food, renderer, S, scene, ecosystem, director, saveGame, snapshot };
 }
 
 boot().catch((e) => {
