@@ -161,6 +161,24 @@ export class Audio {
     this.boxTimer = setInterval(play, 7000);
   }
 
+  // многоголосый шёпот Скверны
+  whisper(sec = 4) {
+    if (!this.ctx) return;
+    const c = this.ctx, now = c.currentTime;
+    for (let v = 0; v < 4; v++) {
+      const src = c.createBufferSource();
+      const buf = c.createBuffer(1, c.sampleRate * sec, c.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (0.5 + 0.5 * Math.sin(i / c.sampleRate * (5 + v * 2.3)));
+      src.buffer = buf;
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900 + v * 500; bp.Q.value = 6;
+      bp.frequency.linearRampToValueAtTime(600 + v * 300, now + sec);
+      const g = c.createGain(); g.gain.setValueAtTime(0.0001, now); g.gain.linearRampToValueAtTime(0.06, now + sec * 0.3); g.gain.linearRampToValueAtTime(0.0001, now + sec);
+      src.connect(bp); bp.connect(g); g.connect(this.sfxBus); g.connect(this.verb);
+      src.start(now + v * 0.15);
+    }
+  }
+
   click() { this.tone(900, 0.05, 'sine', 0.05, 1.1); }
 
   setVolumes(v) {

@@ -31,7 +31,7 @@
       <button id="btnStart" class="btn-main">Новая игра</button>
       <button id="btnTitleSettings" class="btn-main ghost">Настройки</button>
     </div>
-    <p class="title-note">Сборка для проверки · шаг 6 из 8: сохранение, меню и настройки</p>
+    <p class="title-note">Сборка для проверки · шаг 7 из 8: пролог, кат-сцены и финал эпизода</p>
   </div>
 </div>
 
@@ -81,6 +81,22 @@
 <div id="rotate" class="rotate">
   <div class="rotate-phone"><i></i></div>
   <p>Поверни телефон горизонтально</p>
+</div>
+<div id="cine" class="cine hidden">
+  <i class="bar-top"></i><i class="bar-bottom"></i>
+  <div class="cine-sub" id="cineSub"><b id="cineWho"></b><span id="cineText"></span></div>
+  <button class="btn-skip" id="btnSkip">Пропустить ›</button>
+</div>
+<div id="episodeEnd" class="overlay hidden">
+  <div class="panel wide book">
+    <p class="ep-small">Эпизод 1 завершён</p>
+    <h2>Шесть искр</h2>
+    <p id="epStats"></p>
+    <div class="book-list" id="epBook"></div>
+    <p class="ep-next">Далее: «Чёрная клетка»</p>
+    <button class="btn-main" id="btnEpContinue">Продолжить жить в Колыбели</button>
+    <button class="btn-main ghost" id="btnEpMenu">В главное меню</button>
+  </div>
 </div>
 <div id="joyBase" class="joy-base"></div>
 <div id="joyKnob" class="joy-knob"></div>

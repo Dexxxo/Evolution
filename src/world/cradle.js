@@ -442,7 +442,7 @@ export class Cradle {
     // «глаз»: щель с янтарным светом, обычно закрыта (используется в кат-сцене К-01)
     const eyeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 2.6, 0.8), transparent: true, opacity: 0 });
     const eye = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), eyeMat);
-    eye.scale.set(6, 0.2, 1);
+    eye.scale.set(9, 0.2, 1.5);
     eye.position.set(-14, 30, 14);
     eye.lookAt(-60, 30, 60);
     g.add(eye);
@@ -553,7 +553,7 @@ export class Cradle {
     this.fogColor.lerp(target, 1 - Math.exp(-dt * 1.5));
     this.scene.fog.color.copy(this.fogColor);
     this.scene.background.copy(this.fogColor);
-    this.scene.fog.density = 0.019 + kEdge * 0.008 + riftK * 0.006;
+    this.scene.fog.density = this.fogOverride ?? (0.019 + kEdge * 0.008 + riftK * 0.006);
 
     const pu = this.particles.material.uniforms;
     pu.uCenter.value.set(focus.x, 0, focus.z);
