@@ -21,6 +21,7 @@ import { Episode2 } from './story/episode2.js';
 import { Episode3, seaForm } from './story/episode3.js';
 import { Minimap, HOUSE_COLORS } from './ui/minimap.js';
 import { SeaGame } from './sea/seaGame.js';
+import { SeaStory } from './sea/seaStory.js';
 import { LEGACY } from './sea/legacy.js';
 import { FishBody } from './sea/fishBody.js';
 import { DEV_R } from './creatures/devourer.js';
@@ -92,7 +93,8 @@ async function boot() {
   const shadow = new Prologue(k00, renderer, audio);
   const cutscenes = new Cutscenes({ scene, camera, player, cradle, effects, audio, cine, renderer });
   const ep2 = new Episode2({ scene, eco: ecosystem, effects, food, cradle, hud, audio, bubbles, lines: lines2, rng, hooks: { scaleFound: () => playScaleVision(), climax: () => playEnding2() } });
-  const sea = new SeaGame({ renderer, camera, input, hud, audio, quality: QUALITY[qualityName], broodLines: lines4.brood, hooks: { offerMutation: () => offerSeaMutation() } });
+  const sea = new SeaGame({ renderer, camera, input, hud, audio, quality: QUALITY[qualityName], broodLines: lines4.brood, houseLines: lines4.houses, hooks: { offerMutation: () => offerSeaMutation() } });
+  const seaStory = new SeaStory({ sea, cine, audio, hud, lines: lines4, blocked: () => S.choosing || S.paused || S.mode !== 'play', onEpisodeDone: () => playEnding4() });
   const minimap = new Minimap($('minimap'), $('threatArrow'), $('dangerVignette'));
   const ep3 = new Episode3({ scene, eco: ecosystem, effects, cradle, hud, audio, bubbles, lines: lines3, rng, camera, houses: ep2.houses, hooks: { climax: () => playEnding3() } });
   const seen = new Set(store.get('seen', []));
@@ -205,11 +207,19 @@ async function boot() {
       setTimeout(() => hud.showHint('Проверка: плыви вверх, в Разлом. Бой начнётся сам', 7), 6500);
     }
     if (kind === 'epoch') { await new Promise((r) => setTimeout(r, 1500)); playEnding3(); }
-    if (kind === 'sea') {
+    if (kind === 'sea' || kind === 'sea2') {
       player.lineage.seaKey = $('quickForm').value;
       player.lineage.seaForm = lines3.forms[player.lineage.seaKey][0];
       await new Promise((r) => setTimeout(r, 300));
+      if (kind === 'sea2') player.lineage.era2 = { k06: true, legacySeen: true, grown: true, laid: true, hallSeen: true, gen: 1, eaten: 0, bonus: 0 };
       startSea();
+      if (kind === 'sea2') {
+        // у Рифа Костей: Тзарра совсем рядом
+        const tz = sea.houses.tzarraSpot;
+        sea.p.pos.set(tz.x + 26, 0, tz.z + 14); sea.p.pos.y = sea.world.heightAt(sea.p.pos.x, sea.p.pos.z) + 4; sea.p.size = 2;
+        camera.snap(sea.p.pos);
+        setTimeout(() => hud.showHint('Проверка: плыви к зелёной звезде на карте — там Тзарра', 7), 2500);
+      }
     }
   }
   $('btnGod').addEventListener('click', () => { audio.click(); player.god = !player.god; $('btnGod').textContent = 'Бессмертие: ' + (player.god ? 'вкл' : 'выкл'); });
@@ -576,6 +586,7 @@ async function boot() {
       setTimeout(() => hud.toast('Эпизод 2 · Чёрная клетка', 3.5), 400);
     }
     if (S.epEnding === 3) { S.epEnding = 0; startSea(); return; }
+    if (S.epEnding === 4) { S.epEnding = 0; S.choosing = false; await fadeTo(0, 1.2); saveGame(); return; }
     if (S.epEnding === 2 && player.lineage.ep === 2) {
       S.epEnding = 0;
       S.mode = 'cine';
@@ -602,15 +613,39 @@ async function boot() {
     // мир клетки засыпает
     player.body.object.visible = false;
     bubbles.clear();
+    $('toast').classList.remove('on', 'voice'); // реплики Колыбели не переходят в море
+    sea.houseNames = Object.fromEntries(HOUSE_KEYS.map((k) => [k, ep2.houses.state[k]?.name || HOUSE_NAMES[k][0]]));
     sea.start(L, L.seaKey);
     S.mode = 'fadeIn'; S.fadeT = 0;
     hud.show(true);
     $('btnHouses').classList.add('hidden');
     $('genLabel').textContent = `Поколение ${L.generation} · ${L.seaForm || 'Род'}`;
-    setTimeout(() => hud.toast('Эпоха II · Безбрежье', 3.5), 600);
-    if (!L.era2.legacySeen) setTimeout(() => showLegacy(L), 1800);
-    setTimeout(() => hud.showHint(`Ты — ${(L.seaForm || 'рыба').toLowerCase()}. Ешь светящийся планктон и мелкую рыбу. В открытой воде охотятся Тени — прячься в рифе или в водорослях`, 8), 4200);
-    saveGame();
+    const intro = () => {
+      setTimeout(() => hud.toast('Эпоха II · Безбрежье', 3.5), 600);
+      if (!L.era2.legacySeen) setTimeout(() => showLegacy(L), 1800);
+      setTimeout(() => hud.showHint(`Ты — ${(L.seaForm || 'рыба').toLowerCase()}. Ешь светящийся планктон и мелкую рыбу. В открытой воде охотятся Тени — прячься в рифе или в водорослях`, 8), 4200);
+      saveGame();
+    };
+    // К-06 «Новое тело» — один раз, при первом входе в море
+    if (!L.era2.k06) seaStory.k06().then(intro);
+    else intro();
+  }
+
+  // ---------- финал эпизода 4 ----------
+  async function playEnding4() {
+    const L = player.lineage, E = lines4.end;
+    await wait(1500);
+    S.choosing = true;
+    hud.hideHint();
+    await fadeTo(1, 1.2);
+    $('epSmall').textContent = E.small; $('epTitle').textContent = E.title;
+    $('epNext').textContent = E.next; $('btnEpContinue').textContent = E.btn;
+    $('epStats').textContent = `Поколений: ${L.generation} · форма рода: ${L.seaForm || 'рыба'} · морских мутаций: ${(L.seaMuts || []).length}`;
+    lineageBook.push({ title: 'Новое тело', lines: ['Род научился жить в море, прятать икру и растить мальков.', 'Тзарра у Рифа Костей узнала в роду того, кто помнит Чертог.'] });
+    fillEpBook();
+    S.epEnding = 4;
+    $('episodeEnd').classList.remove('hidden');
+    audio.bell(392, 0.06); audio.bell(523, 0.05);
   }
   // мутации моря: выбор 1 из 3, на карточках — сама рыба с новым органом
   function offerSeaMutation() {
@@ -756,10 +791,12 @@ async function boot() {
   }
   function seaTick(dt, wdt) {
     if (S.mode === 'fadeIn') { S.fadeT += dt; renderer.fade = Math.max(0, 1 - S.fadeT / 1.6); if (S.fadeT > 1.6) S.mode = 'play'; }
-    const move = input.update(camera.cam, sea.p.pos);
-    const actions = { attack: input.consume('attack'), held: input.attackHeld, dash: input.consume('dash'), divide: input.consume('divide') };
+    let move = input.update(camera.cam, sea.p.pos);
+    let actions = { attack: input.consume('attack'), held: input.attackHeld, dash: input.consume('dash'), divide: input.consume('divide') };
     input.consume('sucker');
-    if (wdt > 0) sea.update(wdt, move, actions);
+    if (sea.cine) { move = new THREE.Vector2(); actions = {}; }
+    if (wdt > 0 || sea.cine) sea.update(sea.cine ? dt : wdt, move, actions);
+    seaStory.update(dt);
     if (sea.p.dead && !S.seaDying) { S.seaDying = true; hud.toast(sea.p.deathCause === 'age' ? 'Жизнь прожита' : 'Гибель', 2.5); setTimeout(() => { seaDeath().finally(() => { S.seaDying = false; }); }, 2500); }
     hud.update(sea.p, dt, []);
     minimap.update(dt, sea.minimap());
@@ -1223,7 +1260,7 @@ async function boot() {
     render();
   }
   requestAnimationFrame(frame);
-  window.__evo = { player, camera, cradle, food, renderer, S, scene, ecosystem, director, saveGame, snapshot, shadow, cutscenes, playEnding, playEnding2, vision, ep3, sea, input, sim, lineageBook, log: () => log, ep2, startEp2: () => { S.episodeDone = true; ep2.begin(player); $('btnHouses').classList.remove('hidden'); }, startEp3: () => { if (!ep2.active) { S.episodeDone = true; ep2.begin(player); } player.lineage.ep2.done = true; ep3.begin(player); }, playEnding3 };
+  window.__evo = { player, camera, cradle, food, renderer, S, scene, ecosystem, director, saveGame, snapshot, shadow, cutscenes, playEnding, playEnding2, vision, ep3, sea, seaStory, hud, input, sim, lineageBook, log: () => log, ep2, startEp2: () => { S.episodeDone = true; ep2.begin(player); $('btnHouses').classList.remove('hidden'); }, startEp3: () => { if (!ep2.active) { S.episodeDone = true; ep2.begin(player); } player.lineage.ep2.done = true; ep3.begin(player); }, playEnding3 };
 }
 
 boot().catch((e) => {

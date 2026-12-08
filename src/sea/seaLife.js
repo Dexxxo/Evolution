@@ -272,7 +272,7 @@ export class SeaLife {
         }
       } else {
         pk.mode = 'roam';
-        if (!p.dead && pk.rest <= 0 && zoneP !== 'shallows' && alive.length >= 2 && dP < 22 * L.hidden && (p.size < 3 || pk.angry > 0)) {
+        if (!p.dead && !g.cine && pk.rest <= 0 && zoneP !== 'shallows' && alive.length >= 2 && dP < 22 * L.hidden && (p.size < 3 || pk.angry > 0)) {
           pk.mode = 'hunt'; pk.dartCd = 1.6;
           if (!g.saidPack) { g.saidPack = true; g.hud.showHint('Свора! Мелкие хищники окружают и кидаются по одному — у того, кто бросается, открыта пасть. Кусай его в ответ или уходи на отмель', 8); }
         }

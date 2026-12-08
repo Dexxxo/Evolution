@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { NOISE3, CAUSTICS } from '../render/glsl.js';
 import { Rng, makeNoise2D } from '../core/random.js';
+import { buildTharax } from './bones.js';
 
 // Мир эпохи II «Безбрежье»: открытое море с зонами, дно, свет сверху, риф, водорослевый лес,
 // Риф Костей, бездна. Север — -Z.
@@ -409,33 +410,17 @@ export class SeaWorld {
     place(new THREE.InstancedMesh(fan, fm, Math.round(70 * k + 20)), Math.round(70 * k + 20), [1, 2.5]);
   }
 
-  // Риф Костей: рёбра древнего существа, поросшие кораллом
+  // Риф Костей: скелет Тхаракса (src/sea/bones.js)
   buildBones() {
     const Z = SEA.zones.bones;
-    const mat = new THREE.MeshStandardMaterial({ color: '#e8dcc0', roughness: 0.85 });
-    const parts = [];
-    const spine = new THREE.CatmullRomCurve3([new THREE.Vector3(-30, 1, 8), new THREE.Vector3(-10, 4, 2), new THREE.Vector3(10, 4, -2), new THREE.Vector3(32, 1, -8)]);
-    parts.push(new THREE.TubeGeometry(spine, 60, 1.4, 10));
-    for (let i = 0; i < 9; i++) {
-      const t = 0.12 + i * 0.09;
-      const p = spine.getPoint(t);
-      for (const s of [-1, 1]) {
-        const h = 16 - Math.abs(i - 4) * 1.6;
-        const rib = new THREE.CatmullRomCurve3([p.clone(), p.clone().add(new THREE.Vector3(1, h * 0.55, s * 7)), p.clone().add(new THREE.Vector3(2, h, s * 12)), p.clone().add(new THREE.Vector3(3, h * 0.9, s * 17)), p.clone().add(new THREE.Vector3(3, h * 0.3, s * 19))]);
-        parts.push(new THREE.TubeGeometry(rib, 30, 0.7 - Math.abs(i - 4) * 0.04, 8));
-      }
-    }
-    // череп
-    const skull = new THREE.SphereGeometry(7, 20, 14);
-    skull.scale(1.3, 0.8, 1);
-    skull.translate(-36, 3, 10);
-    parts.push(skull);
-    const g = mergeGeos(parts);
-    const m = new THREE.Mesh(g, mat);
+    const m = buildTharax(new Rng(4242));
     m.position.set(Z.x, this.heightAt(Z.x, Z.z) - 1, Z.z);
     m.rotation.y = 0.6;
     this.scene.add(m);
     this.bones = m;
+    // глаза черепа медленно тлеют
+    const eyes = m.userData.eyes, base = eyes.color.clone();
+    this.ticks.push({ uTime: { set value(t) { eyes.color.copy(base).multiplyScalar(0.7 + 0.3 * Math.sin(t * 0.8)); } } });
   }
 
   buildRocks() {

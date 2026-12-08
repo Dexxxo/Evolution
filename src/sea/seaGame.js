@@ -6,6 +6,7 @@ import { Rng } from '../core/random.js';
 import { legacyStats } from './legacy.js';
 import { SeaLife } from './seaLife.js';
 import { Brood, traitById } from './brood.js';
+import { SeaHouses } from './seaHouses.js';
 
 // Эпоха II, шаг 1: игрок-рыба в открытом море. Движение как в MOBA, атака-укус, рывок,
 // еда (планктон и косяки мелкой рыбы), рост, хищные Тени. Состояние рода — в lineage.era2.
@@ -54,8 +55,10 @@ export class SeaGame {
       this.life = new SeaLife(this);
       this.packs = this.life.packs;
       this.brood = new Brood(this, this.broodLines);
+      this.houses = new SeaHouses(this, this.houseLines);
     }
     this.brood.reset();
+    this.houses.reset();
     this.stats = { eaten: 0, clutches: 0 };
     if (this.fish) { this.world.scene.remove(this.fish.object); this.fish.dispose(); }
     lineage.seaMuts ||= [];
@@ -193,7 +196,7 @@ export class SeaGame {
     const p = this.p, W = this.world;
     // атака
     this.held = !!actions.held;
-    if ((actions.attack || (this.held && !this.atk)) && !p.dead) {
+    if ((actions.attack || (this.held && !this.atk)) && !p.dead && !this.cine) {
       const t = this.acquire();
       if (t) this.atk = { ...t, t: 2.5 };
     }
@@ -206,7 +209,7 @@ export class SeaGame {
     if (actions.dash && p.dashCd <= 0 && !p.dead) { p.dashT = 0.35; p.dashCd = this.L.dashCd; this.whipHit = new Set(); this.audio.dash?.(); this.effects.burst(p.pos, '#bff6ff', 14, 2.5, 0.3); }
     p.biteCd = Math.max(0, p.biteCd - dt);
     // движение: разворот плавный, скорость вдоль курса
-    if (!p.dead) {
+    if (!p.dead && !this.cine) {
       const want = move.length();
       if (want > 0.05) {
         const target = Math.atan2(move.x, move.y);
@@ -255,6 +258,7 @@ export class SeaGame {
     this.updateSchools(dt);
     this.updateShadows(dt);
     this.life.update(dt);
+    this.houses.update(dt);
     if (actions.divide) this.brood.lay();
     this.brood.update(dt);
     W.update(dt, p.pos);
@@ -266,6 +270,19 @@ export class SeaGame {
     this.camera.pitch = 0.62; // ниже, чем у клетки: видно рыбу сбоку
     this.camera.update(dt, p.pos, p.vel);
     this.input.plane.constant = -p.pos.y;
+  }
+
+  // реплика рыбы Дома над морем
+  say(name, color, text) {
+    const el = document.getElementById('say');
+    if (!el) return;
+    el.querySelector('b').textContent = name;
+    el.querySelector('b').style.color = color;
+    el.querySelector('span').textContent = text;
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    clearTimeout(this.sayT);
+    this.sayT = setTimeout(() => el.classList.remove('on'), 4200);
+    this.audio.tone?.(220, 0.25, 'triangle', 0.03, 1.2);
   }
 
   hurt(n, by) {
@@ -321,7 +338,7 @@ export class SeaGame {
       if (d < bd) { bd = d; best = { kind: 'fish', o: f }; }
     }
     for (const sh of this.shadows) { const d = sh.pos.distanceTo(p.pos) - 2 - (sh.chasing ? 4 : 0); if (d < bd) { bd = d; best = { kind: 'shadow', o: sh }; } }
-    for (const t of this.life.targets()) { const d = t.o.pos.distanceTo(p.pos) - t.bias; if (d < bd) { bd = d; best = { kind: t.o.kind, o: t.o }; } }
+    for (const t of [...this.life.targets(), ...this.houses.targets()]) { const d = t.o.pos.distanceTo(p.pos) - t.bias; if (d < bd) { bd = d; best = { kind: t.o.kind, o: t.o }; } }
     return best;
   }
 
@@ -333,7 +350,7 @@ export class SeaGame {
     const pos = a.o.pos;
     if (a.t <= 0 || (a.kind !== 'shadow' && !a.o.alive) || p.dead) { this.atk = null; return null; }
     const mouth = p.pos.clone().add(new THREE.Vector3(Math.sin(p.heading), 0, Math.cos(p.heading)).multiplyScalar(p.radius * 0.9));
-    const reach = (a.kind === 'shadow' ? 2.6 : a.kind === 'jelly' ? 0.4 + a.o.R * 0.9 : a.kind === 'pack' ? 1.0 : 0.6) + p.radius * 0.6;
+    const reach = (a.kind === 'shadow' ? 2.6 : a.kind === 'jelly' ? 0.4 + a.o.R * 0.9 : a.kind === 'pack' || a.kind === 'house' ? 1.1 : 0.6) + p.radius * 0.6;
     const d = Math.hypot(pos.x - mouth.x, pos.z - mouth.z);
     if (d < reach && p.biteCd <= 0) {
       p.biteCd = 0.5;
@@ -354,6 +371,10 @@ export class SeaGame {
         this.effects.burst(pos, '#ffc8f0', 16, 2.5, 0.4);
         this.life.sting(pos, 4);
         this.atk = null;
+      } else if (a.kind === 'house') {
+        this.houses.damage(a.o, p.biteDmg * this.L.pierce * (p.size >= 3 ? 1.5 : 1));
+        this.effects.burst(a.o.pos, '#ff9a8a', 10, 2.5, 0.3);
+        if (!a.o.alive || !this.houses.hostile(a.o)) this.atk = null;
       } else if (a.kind === 'pack') {
         this.life.damage(a.o, p.biteDmg * this.L.pierce * (p.size >= 3 ? 1.5 : 1));
         if (this.L.stun) { a.o.stun = 1.5; this.effects.burst(a.o.pos, '#6ad8ff', 14, 3, 0.3); }
@@ -449,7 +470,7 @@ export class SeaGame {
       const zoneP = seaZoneAt(p.pos.x, p.pos.z);
       const safe = zoneP === 'reef' || zoneP === 'kelp' || zoneP === 'shallows';
       const dP = sh.pos.distanceTo(p.pos);
-      sh.chasing = !p.dead && !safe && (p.size < 3 || sh.angry > 0) && dP < 26 * this.L.hidden && sh.flee <= 0;
+      sh.chasing = !p.dead && !this.cine && !safe && (p.size < 3 || sh.angry > 0) && dP < 26 * this.L.hidden && sh.flee <= 0;
       sh.angry = Math.max(0, (sh.angry || 0) - dt);
       let target;
       if (sh.flee > 0) target = sh.pos.clone().add(sh.pos.clone().sub(p.pos).setY(0).normalize().multiplyScalar(10));
@@ -500,8 +521,10 @@ export class SeaGame {
     const see = 60 * this.L.sight;
     const dots = this.shadows.filter((s) => s.pos.distanceTo(p.pos) < see).map((s) => ({ x: s.pos.x, z: s.pos.z, c: '#ff3a2a', r: 2.2, scale: 1.4, pulse: s.chasing, label: 'Тень' }));
     for (const s of this.schools) dots.push({ x: s.c.x, z: s.c.z, c: '#e8f2ff', r: 1.6, scale: 1 });
-    dots.push(...this.life.dots(see));
-    return { R: SEA.radius, zones, player: p.pos, heading: p.heading, dots, marks: this.brood.marks(), threat: this.threat };
+    dots.push(...this.life.dots(see), ...this.houses.dots(see));
+    const marks = this.brood.marks();
+    if (!this.lineage.era2.k07) marks.push({ x: this.houses.tzarraSpot.x, z: this.houses.tzarraSpot.z, type: 'star', c: '#4fe08a' });
+    return { R: SEA.radius, zones, player: p.pos, heading: p.heading, dots, marks, threat: this.threat };
   }
 
   stop() { this.active = false; }
