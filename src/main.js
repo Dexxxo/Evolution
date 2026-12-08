@@ -717,7 +717,8 @@ async function boot() {
   async function seaDeath() {
     S.dying = 0;
     const L = player.lineage, e = L.era2, p = sea.p, H = lines4.hall;
-    const heirs = rng.shuffle(sea.brood.survivors()).slice(0, 4);
+    // старшие наследники — первыми: им легче начать жизнь
+    const heirs = rng.shuffle(sea.brood.survivors()).sort((a, b) => b.stage - a.stage).slice(0, 4);
     const firstHall = !e.hallSeen;
     e.hallSeen = true;
     const stage = { young: 'юной', prime: 'взрослой', old: 'старой' }[p.ageStage()];
@@ -772,9 +773,10 @@ async function boot() {
         const b = document.createElement('button');
         b.className = 'heir' + (h.trait?.fx.golden ? ' gold' : '');
         b.innerHTML = '<span class="hc"></span><h3></h3><p></p><small></small>';
-        b.querySelector('h3').textContent = h.egg ? 'Икринка' : 'Малёк';
+        b.querySelector('h3').textContent = h.egg ? 'Икринка' : ['Малёк', 'Подросток', 'Молодая рыба'][h.stage];
         b.querySelector('p').textContent = h.trait ? h.trait.name : 'Без особых черт';
-        b.querySelector('small').textContent = h.trait ? h.trait.desc : '';
+        const start = h.stage === 2 ? 'Начнёт средней по размеру. ' : h.stage === 1 ? 'Начнёт почти подросшей. ' : '';
+        b.querySelector('small').textContent = start + (h.trait ? h.trait.desc : '');
         b.addEventListener('click', () => res(h));
         list.appendChild(b);
       }
@@ -782,7 +784,7 @@ async function boot() {
       cards.showModels([...list.querySelectorAll('.heir .hc')].map((el, i) => ({ el, make: () => {
         const gold = heirs[i].trait?.fx.golden ? { top: '#a8782a', belly: '#fff0c0', stripe: '#ffe08a', fin: '#e8b850' } : {};
         const f = new FishBody(L.seaKey, { features: [...L.mutations, ...(L.seaMuts || [])], ...gold });
-        f.setScale(1.05);
+        f.setScale([0.8, 0.8, 1.0, 1.2][heirs[i].stage + 1]);
         return { object: f.object, update: (dt) => f.update(dt, 0.6, 0), dispose: () => f.dispose() };
       } })));
     });
@@ -796,7 +798,7 @@ async function boot() {
     L.generation++;
     e.trait = picked?.trait?.id || null;
     // наследница начинает там, где вылупилась; родственница — на отмели
-    sea.start(L, L.seaKey, picked ? picked.pos : null);
+    sea.start(L, L.seaKey, picked ? picked.pos : null, picked);
     S.mode = 'play';
     hud.show(true);
     $('genLabel').textContent = `Поколение ${L.generation} · ${L.seaForm || 'Род'}`;

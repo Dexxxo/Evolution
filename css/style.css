@@ -447,3 +447,10 @@ body:not(.touch) .skills { transform: scale(0.78); transform-origin: right botto
 .tbar i { display: block; width: 64px; height: 5px; margin: 2px auto 0; border-radius: 3px; background: rgba(0,0,0,0.55); overflow: hidden; }
 .tbar s { display: block; height: 100%; border-radius: 3px; }
 .tbar.weak i { box-shadow: 0 0 0 2px #ffe46a, 0 0 10px #ffe46a; }
+
+/* строка рода: икра, мальки, подростки */
+.hint.on + .toast:not(.voice) { top: 62%; } /* подсказка сверху — тост ниже, не налезают */
+.kin-line { max-width: clamp(110px, 22vw, 180px); line-height: 1.3; font-size: 12px; color: #ffd8a8; text-shadow: 0 1px 2px #000; letter-spacing: 0.02em; }
+.kin-line.alarm { color: #ff7a5a; animation: kinAlarm 0.9s ease-in-out infinite; }
+@keyframes kinAlarm { 50% { opacity: 0.45; } }
+html.text-large .kin-line { font-size: 14px; }

@@ -363,8 +363,9 @@ export class SeaLife {
       }
     } else if (pk.mode === 'raid') {
       const a = (k / n) * Math.PI * 2 + g.world.time * 0.6;
-      const rc = pk.raid.pos;
-      target = new THREE.Vector3(rc.x + Math.cos(a) * 1.6, 0, rc.z + Math.sin(a) * 1.6);
+      const rc = (pk.raid.hatched && pk.raid.focus) || pk.raid.pos;
+      const rr = pk.raid.hatched ? 3.2 + Math.sin(g.world.time * 1.7 + k) * 2 : 1.6; // у мальков — кружат и выхватывают
+      target = new THREE.Vector3(rc.x + Math.cos(a) * rr, 0, rc.z + Math.sin(a) * rr);
       sp = 6.5; ty = floor + 1.4; m.state = 'form';
       if (Math.hypot(rc.x - m.pos.x, rc.z - m.pos.z) < 3) m.f.state.bite = Math.max(m.f.state.bite, 0.5 + 0.5 * Math.sin(g.world.time * 9 + k));
     } else if (pk.mode === 'flee') {

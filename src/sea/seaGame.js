@@ -50,7 +50,7 @@ export class SeaGame {
     this.rng = new Rng(901);
   }
 
-  start(lineage, formKey, at) {
+  start(lineage, formKey, at, heir) {
     this.lineage = lineage;
     this.form = formKey;
     if (!this.world) {
@@ -67,7 +67,7 @@ export class SeaGame {
       this.tui = new TargetUi(this);
     }
     this.predators.build();
-    this.brood.reset();
+    this.brood.reset(heir);
     this.houses.reset();
     this.stats = { eaten: 0, clutches: 0 };
     if (this.fish) { this.world.scene.remove(this.fish.object); this.fish.dispose(); }
@@ -77,6 +77,10 @@ export class SeaGame {
     const e = (lineage.era2 ||= { gen: 1, eaten: 0, bonus: 0 });
     this.p = this.makePlayer(e);
     if (at) { this.p.pos.set(at.x, this.world.heightAt(at.x, at.z) + 3, at.z); }
+    // наследник-подросток или молодая рыба начинает крупнее
+    const hs = heir ? heir.stage : -1;
+    if (hs === 1) this.p.growth = 30;
+    if (hs === 2) { this.p.size = 2; this.p.growth = 55; this.p.shellMax = Math.round(this.p.shellMax * 1.25); this.p.shell = this.p.shellMax; }
     (this.ab ||= new Abilities(this)).reset();
     // кнопка Q: значок и название умения формы
     const btn = document.getElementById('btnDash'), A = ABILITY[this.form] || ABILITY.hunter;

@@ -2,9 +2,24 @@ import * as THREE from 'three';
 import { seaZoneAt } from './seaWorld.js';
 import { FishBody } from './fishBody.js';
 
-// Эпоха II, шаг 3: кладка икры и мальки. Вместо деления рыба копит Запас, прячет икру в рифе
-// или водорослях; через минуту вылупляются 3–5 мальков с чертами. Своры охотятся на кладки.
-// После смерти игрок выбирает наследника среди выживших мальков (Чертог).
+// Эпоха II: кладка икры и мальки. Рыба копит Запас, прячет икру в рифе или водорослях;
+// через минуту вылупляются 3–5 мальков с чертами. Мальки живут у кладки, кормятся в своём
+// ареале (~20 м), растут по стадиям: малёк → подросток → молодая рыба. При угрозе мальки
+// сбиваются в клубок, а подростки бросаются на мелких врагов. Своры охотятся на кладки.
+// После смерти игрок выбирает наследника; стадия решает, с какого размера он начнёт.
+
+export const STAGES = [
+  { name: 'Малёк',        scale: 0.36, hp: 3,  bite: 0, speed: 3.6, need: 5 },
+  { name: 'Подросток',    scale: 0.56, hp: 10, bite: 3, speed: 5.2, need: 14 },
+  { name: 'Молодая рыба', scale: 0.78, hp: 18, bite: 5, speed: 6.4, need: Infinity },
+];
+const AREA = 20;          // ареал мальков вокруг кладки
+const FEED_N = 16;        // мелкий корм у дна (коловратки) на кладку
+
+function plural(n, one, few, many) {
+  const a = n % 10, b = n % 100;
+  return n + ' ' + (a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many);
+}
 
 export const SEA_TRAITS = [
   { id: 'fast',   w: 3, name: 'Быстрая',          desc: 'Плавает на 10% быстрее', fx: { speed: 1.1 } },
@@ -33,6 +48,8 @@ const eggGeo = new THREE.SphereGeometry(0.2, 16, 12);
 const dotGeo = new THREE.SphereGeometry(0.055, 8, 6);
 const eggMat = new THREE.MeshPhysicalMaterial({ color: '#ffb27a', emissive: '#ff7a30', emissiveIntensity: 0.9, transparent: true, opacity: 0.85, roughness: 0.15, clearcoat: 1, depthWrite: false });
 const dotMat = new THREE.MeshBasicMaterial({ color: '#2a0e08' });
+const feedGeo = new THREE.IcosahedronGeometry(0.07, 0);
+const feedMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#e8ffd8').multiplyScalar(1.3) });
 
 function buildEggs(rng, n) {
   const eggs = new THREE.InstancedMesh(eggGeo, eggMat, n);
@@ -74,14 +91,24 @@ export class Brood {
     this.raidCd = 40;
   }
 
-  reset() {
-    for (const c of this.clutches) this.dispose(c);
-    this.clutches = [];
+  // keep — выбранный наследник: его братья и сёстры остаются жить у кладки
+  reset(keep) {
+    if (keep && keep.c && this.clutches.includes(keep.c)) {
+      const c = keep.c;
+      if (keep.m) { keep.m.alive = false; keep.m.f.object.visible = false; }
+      else if (c.count > 0) { c.count--; c.traits.splice(keep.i ?? 0, 1); }
+      for (const x of [...this.clutches]) if (!this.alive(x)) this.removeClutch(x);
+    } else {
+      for (const c of this.clutches) this.dispose(c);
+      this.clutches = [];
+    }
     this.raidCd = 40;
+    this.kinShown = '';
   }
 
   dispose(c) {
     this.g.world.scene.remove(c.root);
+    if (c.feedMesh) this.g.world.scene.remove(c.feedMesh);
     for (const f of c.fry) f.f.dispose();
   }
 
@@ -133,13 +160,47 @@ export class Brood {
     for (let i = 0; i < c.count; i++) {
       const tr = c.traits[i];
       const f = new FishBody(g.form, { features: [...L.mutations, ...(L.seaMuts || [])], ...(tr?.fx.golden ? GOLD : {}) });
-      f.setScale(0.45);
+      f.setScale(STAGES[0].scale);
       g.world.scene.add(f.object);
       const a = g.rng.float(0, 6.28);
       const pos = c.pos.clone().add(new THREE.Vector3(Math.cos(a) * 0.6, 0.8, Math.sin(a) * 0.6));
-      c.fry.push({ f, pos, heading: a, trait: tr, alive: true, wander: pos.clone(), ph: g.rng.float(0, 6) });
+      c.fry.push({ f, pos, heading: a, trait: tr, alive: true, wander: pos.clone(), ph: g.rng.float(0, 6), i,
+        stage: 0, food: 0, hunger: g.rng.float(0.2, 0.5), hp: STAGES[0].hp, tgt: null, tgtT: 0, biteCd: 0, mode: 'home', hurt: 0 });
     }
+    this.buildFeed(c);
     if (g.p.pos.distanceTo(c.pos) < 40) g.hud.toast(this.lines.hatched, 2.2);
+    if (!g.lineage.era2.saidFry) {
+      g.lineage.era2.saidFry = true;
+      g.hud.showHint(this.lines.fryHint, 9);
+    }
+  }
+
+  // мелкий корм у дна вокруг кладки — им кормятся только мальки
+  buildFeed(c) {
+    const g = this.g;
+    c.feed = [];
+    for (let i = 0; i < FEED_N; i++) {
+      const a = g.rng.float(0, 6.28), r = g.rng.float(3, AREA - 3);
+      const x = c.pos.x + Math.cos(a) * r, z = c.pos.z + Math.sin(a) * r;
+      c.feed.push({ p: new THREE.Vector3(x, g.world.heightAt(x, z) + g.rng.float(0.6, 1.6), z), alive: true, t: 0, ph: g.rng.float(0, 6) });
+    }
+    c.feedMesh = new THREE.InstancedMesh(feedGeo, feedMat, FEED_N * 4);
+    c.feedMesh.frustumCulled = false;
+    g.world.scene.add(c.feedMesh);
+  }
+
+  updateFeed(c, dt, t) {
+    const d = new THREE.Object3D();
+    c.feed.forEach((f, i) => {
+      if (!f.alive) { f.t -= dt; if (f.t <= 0) f.alive = true; }
+      for (let k = 0; k < 4; k++) {
+        d.position.set(f.p.x + Math.sin(t * 0.8 + f.ph + k * 1.7) * 0.35, f.p.y + Math.sin(t * 1.1 + k + f.ph) * 0.2, f.p.z + Math.cos(t * 0.7 + f.ph + k * 2.1) * 0.35);
+        d.scale.setScalar(f.alive ? 1 : 0.0001);
+        d.updateMatrix();
+        c.feedMesh.setMatrixAt(i * 4 + k, d.matrix);
+      }
+    });
+    c.feedMesh.instanceMatrix.needsUpdate = true;
   }
 
   // ---------- кадр ----------
@@ -151,38 +212,207 @@ export class Brood {
         const k = 1 - c.t / c.T;
         c.eggs.set(t, k, Math.ceil(26 * c.count / c.n0));
         if (c.t <= 0) this.hatch(c);
-      } else this.updateFry(c, dt, t);
+      } else { this.updateFeed(c, dt, t); this.updateFry(c, dt, t); }
     }
     this.updateRaids(dt);
+    this.updateKinLine(dt);
+  }
+
+  // строка рода под полосками: сколько икры, мальков и подростков ждёт у кладок
+  updateKinLine(dt) {
+    this.kinT = (this.kinT || 0) - dt;
+    if (this.kinT > 0) return;
+    this.kinT = 0.5;
+    const n = [0, 0, 0]; let eggs = 0;
+    for (const c of this.clutches) {
+      if (!c.hatched) eggs += c.count;
+      else for (const m of c.fry) if (m.alive) n[m.stage]++;
+    }
+    const parts = [];
+    if (eggs) parts.push(plural(eggs, 'икринка', 'икринки', 'икринок'));
+    if (n[0]) parts.push(plural(n[0], 'малёк', 'малька', 'мальков'));
+    if (n[1]) parts.push(plural(n[1], 'подросток', 'подростка', 'подростков'));
+    if (n[2]) parts.push(plural(n[2], 'молодая рыба', 'молодые рыбы', 'молодых рыб'));
+    const txt = parts.length ? 'Род: ' + parts.join(', ') : '';
+    const raided = this.g.life.packs.some((pk) => pk.raid && this.clutches.includes(pk.raid));
+    const key = txt + raided;
+    if (key === this.kinShown) return;
+    this.kinShown = key;
+    const el = document.getElementById('kinLine');
+    if (!el) return;
+    el.textContent = txt;
+    el.classList.toggle('hidden', !txt);
+    el.classList.toggle('alarm', raided);
+  }
+
+  // поиск еды в ареале: мальки — корм у дна и планктон; подростки и молодые — ещё и мелкая рыба
+  findFood(c, m) {
+    const g = this.g;
+    let best = null, bd = 12;
+    const near = (q) => Math.hypot(q.x - c.pos.x, q.z - c.pos.z) < AREA;
+    for (const f of c.feed) if (f.alive) { const d = f.p.distanceTo(m.pos); if (d < bd) { bd = d; best = { kind: 'feed', o: f, pos: f.p }; } }
+    for (const f of g.plankton) {
+      if (!f.alive || Math.abs(f.c.x - m.pos.x) > bd || Math.abs(f.c.z - m.pos.z) > bd) continue;
+      const q = f.c.clone().add(f.off);
+      if (!near(q)) continue;
+      const d = q.distanceTo(m.pos); if (d < bd) { bd = d; best = { kind: 'plankton', o: f, pos: q }; }
+    }
+    if (m.stage >= 1) for (const s of g.schools) {
+      if (Math.hypot(s.c.x - c.pos.x, s.c.z - c.pos.z) > AREA + 6) continue;
+      for (const f of s.fish) if (f.alive && near(f.pos)) { const d = f.pos.distanceTo(m.pos) * 0.7; if (d < bd) { bd = d; best = { kind: 'fish', o: f, pos: f.pos, s }; } }
+    }
+    return best;
+  }
+
+  eatFood(c, m, tg) {
+    const g = this.g;
+    if (tg.kind === 'feed') { tg.o.alive = false; tg.o.t = 22; m.food += 1; m.hunger = Math.max(0, m.hunger - 0.35); }
+    else if (tg.kind === 'plankton') { tg.o.alive = false; tg.o.t = 25; m.food += 1.2; m.hunger = Math.max(0, m.hunger - 0.45); }
+    else { tg.o.alive = false; tg.o.t = 30; tg.s.flee = 1.2; m.food += 3; m.hunger = 0; m.f.state.bite = 1; }
+    g.effects.burst(tg.pos, '#d8ffd0', 3, 1, 0.2);
+    const st = STAGES[m.stage];
+    if (m.food >= st.need) this.growUp(c, m);
+  }
+
+  growUp(c, m) {
+    const g = this.g;
+    m.stage++; m.food = 0;
+    const st = STAGES[m.stage];
+    m.hp = st.hp;
+    m.f.setScale(st.scale);
+    g.effects.ring(m.pos, '#ffd88a', 16, 2, 0.4);
+    if (g.p.pos.distanceTo(m.pos) < 30) {
+      g.hud.toast(m.stage === 1 ? this.lines.grewJuv : this.lines.grewYoung, 2.4);
+      g.audio.grow?.();
+    }
+    if (m.stage === 1 && !g.lineage.era2.saidJuv) { g.lineage.era2.saidJuv = true; g.hud.showHint(this.lines.juvHint, 8); }
   }
 
   updateFry(c, dt, t) {
     const g = this.g;
-    for (const m of c.fry) {
-      if (!m.alive) continue;
-      // держатся у кладки, при опасности бросаются врассыпную
-      let danger = null;
-      for (const pk of g.life.packs) for (const e of pk.members) if (e.alive && e.pos.distanceTo(m.pos) < 7) danger = e.pos;
-      if (m.pos.distanceTo(m.wander) < 0.4 || g.rng.chance(dt * 0.4)) {
-        const a = g.rng.float(0, 6.28), r = g.rng.float(0.5, 4);
-        m.wander.set(c.pos.x + Math.cos(a) * r, 0, c.pos.z + Math.sin(a) * r);
+    const alive = c.fry.filter((m) => m.alive);
+    // центр рода: туда сбиваются мальки при опасности
+    if (alive.length) { c.focus ||= new THREE.Vector3(); c.focus.set(0, 0, 0); for (const m of alive) c.focus.add(m.pos); c.focus.multiplyScalar(1 / alive.length); }
+    // угрозы рядом с кладкой: члены свор и Тени
+    const enemies = [];
+    for (const pk of g.life.packs) for (const e of pk.members) if (e.alive && Math.hypot(e.pos.x - c.pos.x, e.pos.z - c.pos.z) < AREA + 10) enemies.push(e);
+    const shadows = g.shadows.filter((sh) => sh.alive !== false && Math.hypot(sh.pos.x - c.pos.x, sh.pos.z - c.pos.z) < AREA + 16);
+    // защитники: подростки и молодые, а также родитель рядом
+    const guards = alive.filter((m) => m.stage >= 1);
+    const ball = new THREE.Vector3().copy(c.pos);
+    if (guards.length) { ball.set(0, 0, 0); for (const m of guards) ball.add(m.pos); ball.multiplyScalar(1 / guards.length); ball.lerp(c.pos, 0.5); }
+    for (const m of alive) {
+      const st = STAGES[m.stage];
+      m.hunger = Math.min(1.2, m.hunger + dt / 18);
+      m.biteCd -= dt; m.tgtT -= dt; m.hurt = Math.max(0, m.hurt - dt);
+      let target = null, sp = 1.4, ty = 1.1;
+      let foe = null, fd = 1e9;
+      for (const e of enemies) { const d = e.pos.distanceTo(m.pos); if (d < fd) { fd = d; foe = e; } }
+      let shadow = null;
+      for (const sh of shadows) if (sh.pos.distanceTo(m.pos) < 16) shadow = sh;
+      if (shadow) {
+        // от Тени прячутся все: к самому дну у кладки
+        m.mode = 'hide';
+        target = c.pos.clone().add(new THREE.Vector3(Math.cos(m.i * 2.4) * 1.2, 0, Math.sin(m.i * 2.4) * 1.2));
+        sp = st.speed * 1.3; ty = 0.5;
+      } else if (foe && fd < 10) {
+        const foeHome = Math.hypot(foe.pos.x - c.pos.x, foe.pos.z - c.pos.z) < AREA + 2;
+        if (m.stage >= 1 && foeHome && !(foe.leader && m.stage === 1 && guards.length < 3)) {
+          // подростки защищают младших: бросаются на врага и кусают
+          m.mode = 'defend';
+          target = foe.pos; sp = st.speed * 1.25; ty = foe.pos.y - g.world.heightAt(m.pos.x, m.pos.z);
+          if (fd < 1.5 && m.biteCd <= 0) {
+            m.biteCd = 1.1; m.f.state.bite = 1;
+            g.life.damage(foe, st.bite, true);
+            foe.pack.fryHit = (foe.pack.fryHit || 0) + 1;
+            // дружный отпор: свора, которую искусали подростки, отступает
+            if (foe.pack.fryHit >= 5 && foe.pack.flee <= 0) {
+              foe.pack.fryHit = 0; foe.pack.flee = 8; foe.pack.raid = null;
+              if (g.p.pos.distanceTo(c.pos) < 50) g.hud.toast(this.lines.drove, 2.6);
+            }
+            g.effects.burst(foe.pos, '#ffb0a0', 5, 1.4, 0.25);
+            if (!c.saidDefend && g.p.pos.distanceTo(m.pos) < 30) { c.saidDefend = true; g.hud.toast(this.lines.defend, 2.4); }
+          }
+        } else {
+          // мальки сбиваются в тесный клубок за спинами старших
+          m.mode = 'ball';
+          const a = m.i * 2.4 + t * 1.6;
+          target = ball.clone().add(new THREE.Vector3(Math.cos(a) * 0.9, 0, Math.sin(a) * 0.9));
+          sp = st.speed * 1.35; ty = 0.9;
+        }
+      } else if (m.hunger > 0.25) {
+        // охота в ареале
+        m.mode = 'forage';
+        const tg = m.tgt;
+        if (!tg || !tg.o.alive || m.tgtT <= 0) { m.tgt = this.findFood(c, m); m.tgtT = 2 + g.rng.float(0, 1.5); }
+        if (m.tgt) {
+          target = m.tgt.pos; sp = st.speed; ty = m.tgt.pos.y - g.world.heightAt(m.pos.x, m.pos.z);
+          if (m.tgt.pos.distanceTo(m.pos) < 0.5 + st.scale * 0.8) { this.eatFood(c, m, m.tgt); m.tgt = null; }
+        } else {
+          // ничего рядом — щиплют со дна, медленно
+          m.food += dt * 0.03; m.hunger = Math.max(0, m.hunger - dt * 0.02);
+          if (m.food >= st.need) this.growUp(c, m);
+        }
+      } else m.mode = 'home';
+      if (!target) {
+        if (m.pos.distanceTo(m.wander) < 0.5 || g.rng.chance(dt * 0.4)) {
+          const a = g.rng.float(0, 6.28), r = g.rng.float(0.5, 4 + m.stage * 2);
+          m.wander.set(c.pos.x + Math.cos(a) * r, 0, c.pos.z + Math.sin(a) * r);
+        }
+        target = m.wander;
       }
-      const target = danger ? m.pos.clone().add(m.pos.clone().sub(danger).setY(0).normalize().multiplyScalar(3)) : m.wander;
       const want = Math.atan2(target.x - m.pos.x, target.z - m.pos.z);
       let dd = want - m.heading;
       while (dd > Math.PI) dd -= Math.PI * 2; while (dd < -Math.PI) dd += Math.PI * 2;
-      m.heading += Math.max(-dt * 5, Math.min(dt * 5, dd));
-      const sp = danger ? 4 : 1.3;
-      m.pos.x += Math.sin(m.heading) * sp * dt; m.pos.z += Math.cos(m.heading) * sp * dt;
-      // далеко от кладки не уплывают
+      m.heading += Math.max(-dt * 6, Math.min(dt * 6, dd));
+      const flat = Math.hypot(target.x - m.pos.x, target.z - m.pos.z);
+      const v = Math.min(sp, flat * 3 + 0.4);
+      m.pos.x += Math.sin(m.heading) * v * dt; m.pos.z += Math.cos(m.heading) * v * dt;
+      // за пределы ареала не уплывают
       const off = new THREE.Vector3(m.pos.x - c.pos.x, 0, m.pos.z - c.pos.z);
-      if (off.length() > 7) { off.setLength(7); m.pos.x = c.pos.x + off.x; m.pos.z = c.pos.z + off.z; }
+      if (off.length() > AREA + 1) { off.setLength(AREA + 1); m.pos.x = c.pos.x + off.x; m.pos.z = c.pos.z + off.z; }
       const floor = g.world.heightAt(m.pos.x, m.pos.z);
-      m.pos.y += (floor + 1.1 + Math.sin(t * 1.3 + m.ph) * 0.25 - m.pos.y) * Math.min(1, dt * 2);
+      const hy = Math.max(0.4, Math.min(5, ty));
+      m.pos.y += (floor + hy + Math.sin(t * 1.3 + m.ph) * 0.2 - m.pos.y) * Math.min(1, dt * 3);
       m.f.object.position.copy(m.pos);
       m.f.object.rotation.y = m.heading;
-      m.f.update(dt, sp / 3, Math.max(-1, Math.min(1, dd)));
+      if (m.hurt > 0) m.f.state.hurt = m.hurt;
+      m.f.update(dt, v / 3, Math.max(-1, Math.min(1, dd)));
     }
+  }
+
+  // свора хватает мальков, до которых дотянулась; подростка — только ранит, молодую — лишь вожак
+  packBites(c, dt) {
+    const g = this.g, p = g.p;
+    for (const pk of g.life.packs) {
+      if (pk.mode === 'flee') continue;
+      for (const e of pk.members) {
+        if (!e.alive) continue;
+        e.fryCd = (e.fryCd || 0) - dt;
+        if (e.fryCd > 0 || Math.hypot(e.pos.x - c.pos.x, e.pos.z - c.pos.z) > AREA + 3) continue;
+        for (const m of c.fry) {
+          if (!m.alive || m.pos.distanceTo(e.pos) > 1.8) continue;
+          if (m.stage === 2 && !e.leader) continue;
+          e.fryCd = 2.8; e.f.state.bite = 1;
+          // плотный клубок сбивает хищника с толку: часто хватает пустую воду
+          if ((m.mode === 'ball' || m.mode === 'hide') && g.rng.chance(0.55)) { g.effects.burst(m.pos, '#cfe8ff', 4, 1.2, 0.2); break; }
+          m.hp -= e.leader ? 9 : 6; m.hurt = 0.6;
+          g.effects.burst(m.pos, '#ff9a8a', 6, 1.4, 0.3);
+          g.fauna?.bleed?.(m.pos, 0.5);
+          if (m.hp <= 0) {
+            m.alive = false; m.f.object.visible = false;
+            pk.hunger = Math.max(0, (pk.hunger || 0) - 0.2);
+            // наевшись, свора уходит: хищник берёт пару мальков, а не всех
+            pk.raidEaten = (pk.raidEaten || 0) + 1;
+            if (pk.raidEaten >= 2) { pk.raidEaten = 0; pk.raid = null; pk.mode = 'roam'; pk.rest = 20; if (pk.c.distanceTo(p.pos) < 60) g.hud.toast(this.lines.packFed, 2.6); }
+            const dP = p.pos.distanceTo(c.pos);
+            if (dP < 60) g.hud.toast(m.stage === 0 ? this.lines.eatenFry : this.lines.eatenJuv, 2);
+          }
+          break;
+        }
+      }
+    }
+    if (!this.alive(c)) this.removeClutch(c);
   }
 
   alive(c) { return c.hatched ? c.fry.filter((m) => m.alive).length : c.count; }
@@ -209,6 +439,7 @@ export class Brood {
       const c = pk.raid;
       const dC = p.pos.distanceTo(c.pos);
       if (!g.threat || dC < g.threat.dist) g.threat = { x: c.pos.x, z: c.pos.z, dist: dC, level: 0.5 };
+      if (c.hatched) continue; // мальков своры хватают сами (packBites)
       const near = pk.members.some((m) => m.alive && Math.hypot(m.pos.x - c.pos.x, m.pos.z - c.pos.z) < 3.5);
       if (!near) continue;
       c.eatT -= dt;
@@ -218,20 +449,17 @@ export class Brood {
         c.count--; c.traits.pop();
         g.effects.burst(c.pos.clone().setY(c.pos.y + 0.4), '#ffb27a', 8, 1.5, 0.3);
         if (c.count <= 0) { g.hud.toast(this.lines.eatenEggs, 2.4); this.removeClutch(c); }
-      } else {
-        const m = c.fry.filter((x) => x.alive).sort((a, b) => a.pos.distanceTo(pk.c) - b.pos.distanceTo(pk.c))[0];
-        if (m) { m.alive = false; m.f.object.visible = false; g.effects.burst(m.pos, '#ff9a8a', 8, 1.5, 0.3); if (dC < 60) g.hud.toast(this.lines.eatenFry, 2); }
-        if (!this.alive(c)) this.removeClutch(c);
       }
     }
+    for (const c of [...this.clutches]) if (c.hatched) this.packBites(c, dt);
   }
 
   // наследники для Чертога: выжившие мальки и невылупившаяся икра
   survivors() {
     const out = [];
     for (const c of this.clutches) {
-      if (c.hatched) { for (const m of c.fry) if (m.alive) out.push({ trait: m.trait, pos: m.pos.clone() }); }
-      else for (let i = 0; i < c.count; i++) out.push({ trait: c.traits[i], pos: c.pos.clone(), egg: true });
+      if (c.hatched) { for (const m of c.fry) if (m.alive) out.push({ trait: m.trait, pos: m.pos.clone(), stage: m.stage, c, m }); }
+      else for (let i = 0; i < c.count; i++) out.push({ trait: c.traits[i], pos: c.pos.clone(), egg: true, stage: -1, c, i });
     }
     return out;
   }
