@@ -4,6 +4,7 @@ import { FishBody } from './fishBody.js';
 import { Effects } from '../world/effects.js';
 import { Rng } from '../core/random.js';
 import { legacyStats } from './legacy.js';
+import { SeaLife } from './seaLife.js';
 
 // Эпоха II, шаг 1: игрок-рыба в открытом море. Движение как в MOBA, атака-укус, рывок,
 // еда (планктон и косяки мелкой рыбы), рост, хищные Тени. Состояние рода — в lineage.era2.
@@ -49,6 +50,8 @@ export class SeaGame {
       this.buildFood();
       this.buildSchools();
       this.buildShadows();
+      this.life = new SeaLife(this);
+      this.packs = this.life.packs;
     }
     if (this.fish) { this.world.scene.remove(this.fish.object); this.fish.dispose(); }
     lineage.seaMuts ||= [];
@@ -204,7 +207,7 @@ export class SeaGame {
         p.heading += Math.max(-dt * 5 * this.L.turn, Math.min(dt * 5 * this.L.turn, d));
         p.turn = turn;
       } else p.turn = 0;
-      const sp = p.speed * (1 + (p.size - 1) * 0.12) * Math.min(1, want) * (p.dashT > 0 ? 2.8 : 1);
+      const sp = p.speed * (1 + (p.size - 1) * 0.12) * Math.min(1, want) * (p.dashT > 0 ? 2.8 : 1) * (p.slowT > 0 ? 0.55 : 1);
       const dir = new THREE.Vector3(Math.sin(p.heading), 0, Math.cos(p.heading));
       p.vel.x += (dir.x * sp - p.vel.x) * Math.min(1, dt * 3);
       p.vel.z += (dir.z * sp - p.vel.z) * Math.min(1, dt * 3);
@@ -241,10 +244,13 @@ export class SeaGame {
     this.updateFood(dt);
     this.updateSchools(dt);
     this.updateShadows(dt);
+    this.life.update(dt);
     W.update(dt, p.pos);
     this.effects.update(dt);
     // камера
-    this.camera.baseDist = (6.5 + p.size * 2.6) * (innerHeight < 520 ? 0.9 : 1);
+    // во время схватки со сворой камера отъезжает, чтобы видеть всех
+    this.camZoom = (this.camZoom || 1) + ((this.life.packs.some((pk) => pk.mode === 'hunt') ? 1.35 : 1) - (this.camZoom || 1)) * Math.min(1, dt * 1.5);
+    this.camera.baseDist = (6.5 + p.size * 2.6) * (innerHeight < 520 ? 0.9 : 1) * this.camZoom;
     this.camera.pitch = 0.62; // ниже, чем у клетки: видно рыбу сбоку
     this.camera.update(dt, p.pos, p.vel);
     this.input.plane.constant = -p.pos.y;
@@ -297,6 +303,7 @@ export class SeaGame {
       if (d < bd) { bd = d; best = { kind: 'fish', o: f }; }
     }
     for (const sh of this.shadows) { const d = sh.pos.distanceTo(p.pos) - 2 - (sh.chasing ? 4 : 0); if (d < bd) { bd = d; best = { kind: 'shadow', o: sh }; } }
+    for (const t of this.life.targets()) { const d = t.o.pos.distanceTo(p.pos) - t.bias; if (d < bd) { bd = d; best = { kind: t.o.kind, o: t.o }; } }
     return best;
   }
 
@@ -306,9 +313,9 @@ export class SeaGame {
     const a = this.atk;
     a.t -= dt;
     const pos = a.o.pos;
-    if (a.t <= 0 || (a.kind === 'fish' && !a.o.alive) || p.dead) { this.atk = null; return null; }
+    if (a.t <= 0 || (a.kind !== 'shadow' && !a.o.alive) || p.dead) { this.atk = null; return null; }
     const mouth = p.pos.clone().add(new THREE.Vector3(Math.sin(p.heading), 0, Math.cos(p.heading)).multiplyScalar(p.radius * 0.9));
-    const reach = (a.kind === 'shadow' ? 2.6 : 0.6) + p.radius * 0.6;
+    const reach = (a.kind === 'shadow' ? 2.6 : a.kind === 'jelly' ? 0.4 + a.o.R * 0.9 : a.kind === 'pack' ? 1.0 : 0.6) + p.radius * 0.6;
     const d = Math.hypot(pos.x - mouth.x, pos.z - mouth.z);
     if (d < reach && p.biteCd <= 0) {
       p.biteCd = 0.5;
@@ -322,6 +329,18 @@ export class SeaGame {
         this.effects.burst(pos, '#ffe0c0', 10, 2.5, 0.3);
         if (!this.held) this.atk = null;
         else { const n = this.acquire(); this.atk = n && n.kind === 'fish' ? { ...n, t: 2 } : null; }
+      } else if (a.kind === 'jelly') {
+        const j = a.o;
+        j.alive = false; j.t = 40; j.root.visible = false;
+        this.eat({ sat: 12, dna: 5, grow: 5 });
+        this.effects.burst(pos, '#ffc8f0', 16, 2.5, 0.4);
+        this.life.sting(pos, 4);
+        this.atk = null;
+      } else if (a.kind === 'pack') {
+        this.life.damage(a.o, p.biteDmg * this.L.pierce * (p.size >= 3 ? 1.5 : 1));
+        if (this.L.stun) { a.o.stun = 1.5; this.effects.burst(a.o.pos, '#6ad8ff', 14, 3, 0.3); }
+        this.effects.burst(a.o.pos, '#ff9a8a', 10, 2.5, 0.3);
+        if (!a.o.alive) this.atk = null;
       } else {
         const sh = a.o;
         sh.hp -= p.biteDmg * this.L.pierce * (p.size >= 3 ? 1.5 : 1);
@@ -463,6 +482,7 @@ export class SeaGame {
     const see = 60 * this.L.sight;
     const dots = this.shadows.filter((s) => s.pos.distanceTo(p.pos) < see).map((s) => ({ x: s.pos.x, z: s.pos.z, c: '#ff3a2a', r: 2.2, scale: 1.4, pulse: s.chasing, label: 'Тень' }));
     for (const s of this.schools) dots.push({ x: s.c.x, z: s.c.z, c: '#e8f2ff', r: 1.6, scale: 1 });
+    dots.push(...this.life.dots(see));
     return { R: SEA.radius, zones, player: p.pos, heading: p.heading, dots, marks: [], threat: this.threat };
   }
 
