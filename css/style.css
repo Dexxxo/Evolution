@@ -333,3 +333,16 @@ html.text-large .cine-sub span { font-size: clamp(21px, 3vw, 32px); }
 #quickPanel .quick-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0; }
 #quickPanel .quick-grid .btn-main { margin: 0; font-size: 15px; padding: 10px 12px; min-width: 0; width: 100%; }
 @media (max-height: 520px) { #quickPanel h2 { margin: 0 0 4px; font-size: 22px; } #quickPanel .panel-note { margin: 0; font-size: 12px; } }
+
+/* главное меню: второстепенные кнопки в один ряд, на низких экранах всё помещается */
+#title { overflow-y: auto; }
+.title-row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.title-row .btn-main { min-width: 0; flex: 1 1 150px; white-space: nowrap; padding-left: 18px; padding-right: 18px; }
+@media (max-height: 520px) {
+  #title h1 { font-size: clamp(36px, 9vh, 64px); }
+  .title-sub { margin: 2px 0 8px !important; font-size: 16px !important; }
+  .title-menu { gap: 7px !important; }
+  .title-menu .btn-main { padding: 9px 18px; font-size: 17px; }
+  .continue-note { margin: 0 !important; font-size: 12px !important; }
+  .title-note { margin-top: 6px !important; }
+}
