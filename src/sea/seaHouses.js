@@ -69,6 +69,7 @@ export class SeaHouses {
       }
       m.cd = Math.max(0, m.cd - dt);
       m.flee = Math.max(0, m.flee - dt);
+      if ((m.stun = Math.max(0, (m.stun || 0) - dt)) > 0) { m.chase = false; m.f.update(dt, 0, 0); continue; }
       const d = LOOK[m.key];
       const home = this.homes[m.key];
       const dP = m.pos.distanceTo(p.pos);

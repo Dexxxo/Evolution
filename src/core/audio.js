@@ -24,6 +24,7 @@ export class Audio {
     const verbGain = c.createGain(); verbGain.gain.value = 0.55;
     this.verb.connect(verbGain); verbGain.connect(this.master);
     this.startAmbient();
+    if (this.seaWanted) this.seaMode(true);
   }
 
   impulse(sec, decay) {
@@ -44,6 +45,7 @@ export class Audio {
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.Q.value = 0.4;
     lp.connect(out); out.connect(this.musicBus); out.connect(this.verb);
     this.ambLP = lp;
+    this.ambOut = out;
     // гул
     const drones = [55, 82.4, 110];
     for (const f of drones) {
@@ -72,7 +74,7 @@ export class Audio {
       const ch = chords[k++ % chords.length];
       ch.forEach((f, i) => {
         const o = c.createOscillator(); o.type = i % 2 ? 'triangle' : 'sine';
-        o.frequency.value = f * (this.zone === 'edge' ? 0.5 : 1) * (1 + (Math.random() - 0.5) * 0.004);
+        o.frequency.value = f * ({ edge: 0.5, sea: 0.75 }[this.zone] || 1) * (1 + (Math.random() - 0.5) * 0.004);
         const g = c.createGain(); g.gain.value = 0;
         g.gain.linearRampToValueAtTime(0.035, now + 3 + i * 0.4);
         g.gain.linearRampToValueAtTime(0, now + 11);
@@ -84,6 +86,111 @@ export class Audio {
     };
     playChord();
     this.chordTimer = setInterval(playChord, 9000);
+  }
+
+  // ---------- море (эпоха II) ----------
+  // Глубокий гул, дыхание волн, пузырьки, далёкие голоса больших существ. Аккорды Колыбели
+  // остаются, но тише и ниже. Зона меняет «глубину» звука.
+  brown(sec) {
+    const c = this.ctx, b = c.createBuffer(1, c.sampleRate * sec, c.sampleRate), d = b.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < d.length; i++) { last = last * 0.985 + (Math.random() * 2 - 1) * 0.015; d[i] = last * 6; }
+    return b;
+  }
+
+  seaMode(on) {
+    this.seaWanted = on;
+    if (!this.ctx || !!this.sea === on) return;
+    const c = this.ctx, now = c.currentTime;
+    if (!on) {
+      const s = this.sea; this.sea = null;
+      s.out.gain.linearRampToValueAtTime(0, now + 2);
+      clearTimeout(s.bubT); clearTimeout(s.callT);
+      setTimeout(() => s.nodes.forEach((n) => { try { n.stop(); } catch {} }), 2500);
+      this.ambOut.gain.linearRampToValueAtTime(0.5, now + 3);
+      this.zone = 'golden';
+      return;
+    }
+    this.ambOut.gain.linearRampToValueAtTime(0.16, now + 3);
+    this.zone = 'sea';
+    const out = c.createGain(); out.gain.value = 0; out.gain.linearRampToValueAtTime(0.6, now + 4);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1100; lp.Q.value = 0.5;
+    lp.connect(out); out.connect(this.musicBus); out.connect(this.verb);
+    const nodes = [];
+    // гул глубины
+    const drone = c.createGain(); drone.gain.value = 0.09; drone.connect(lp);
+    for (const f of [41.2, 61.7, 82.4]) {
+      const o = c.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+      const lfo = c.createOscillator(); lfo.frequency.value = 0.03 + Math.random() * 0.05;
+      const lg = c.createGain(); lg.gain.value = 0.6;
+      const g = c.createGain(); g.gain.value = 0.7;
+      lfo.connect(lg); lg.connect(g.gain); o.connect(g); g.connect(drone);
+      o.start(); lfo.start(); nodes.push(o, lfo);
+    }
+    // волны: шум, который медленно накатывает и отступает
+    const sw = c.createBufferSource(); sw.buffer = this.brown(6); sw.loop = true;
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 320; bp.Q.value = 0.6;
+    const swell = c.createGain(); swell.gain.value = 0.16;
+    const sl = c.createOscillator(); sl.frequency.value = 0.075;
+    const slg = c.createGain(); slg.gain.value = 0.12;
+    sl.connect(slg); slg.connect(swell.gain);
+    sw.connect(bp); bp.connect(swell); swell.connect(lp);
+    sw.start(); sl.start(); nodes.push(sw, sl);
+    // блики у поверхности: тонкий высокий шелест (только на мелководье)
+    const sh = c.createBufferSource(); sh.buffer = this.brown(3); sh.loop = true;
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2600;
+    const shine = c.createGain(); shine.gain.value = 0;
+    sh.connect(hp); hp.connect(shine); shine.connect(out);
+    sh.start(); nodes.push(sh);
+    this.sea = { out, lp, drone, shine, nodes, zone: 'open' };
+    // пузырьки
+    const bubbles = () => {
+      if (!this.sea) return;
+      const n = 1 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < n; i++) {
+        const t = c.currentTime + i * (0.05 + Math.random() * 0.09);
+        const o = c.createOscillator(); o.type = 'sine';
+        const f0 = 380 + Math.random() * 500;
+        o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f0 * 2.6, t + 0.06);
+        const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.02 + Math.random() * 0.02, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+        o.connect(g); g.connect(this.sfxBus); g.connect(this.verb); o.start(t); o.stop(t + 0.1);
+      }
+      const deep = this.sea.zone === 'abyss';
+      this.sea.bubT = setTimeout(bubbles, (deep ? 3000 : 700) + Math.random() * (deep ? 5000 : 2200));
+    };
+    bubbles();
+    // далёкий голос большого существа
+    const call = () => {
+      if (!this.sea) return;
+      const deep = this.sea.zone === 'abyss' || this.sea.zone === 'bones';
+      const t = c.currentTime, base = (deep ? 70 : 120) * (0.85 + Math.random() * 0.3);
+      for (const [m, v] of [[1, 1], [2.01, 0.3], [3.02, 0.12]]) {
+        const o = c.createOscillator(); o.type = 'sine';
+        o.frequency.setValueAtTime(base * m, t);
+        o.frequency.linearRampToValueAtTime(base * m * 1.25, t + 1.1);
+        o.frequency.linearRampToValueAtTime(base * m * 0.7, t + 3.2);
+        const vib = c.createOscillator(); vib.frequency.value = 4.5; const vg = c.createGain(); vg.gain.value = 2.5 * m;
+        vib.connect(vg); vg.connect(o.frequency);
+        const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.03 * v, t + 0.8); g.gain.linearRampToValueAtTime(0.0001, t + 3.4);
+        const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 600;
+        o.connect(f); f.connect(g); g.connect(this.musicBus); g.connect(this.verb);
+        o.start(t); vib.start(t); o.stop(t + 3.5); vib.stop(t + 3.5);
+      }
+      this.sea.callT = setTimeout(call, (deep ? 18000 : 32000) + Math.random() * 25000);
+    };
+    this.sea.callT = setTimeout(call, 9000);
+  }
+
+  // зона моря: глубже — глуше и темнее
+  seaZone(z) {
+    const s = this.sea;
+    if (!s || s.zone === z) return;
+    s.zone = z;
+    const now = this.ctx.currentTime;
+    const f = { shallows: 1700, reef: 1300, kelp: 800, bones: 650, open: 1050, abyss: 340 }[z] || 1000;
+    s.lp.frequency.linearRampToValueAtTime(f, now + 3);
+    s.shine.gain.linearRampToValueAtTime(z === 'shallows' ? 0.022 : 0, now + 3);
+    s.drone.gain.linearRampToValueAtTime(z === 'abyss' ? 0.2 : z === 'bones' ? 0.13 : 0.09, now + 3);
   }
 
   setZone(z) {

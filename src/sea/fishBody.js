@@ -14,7 +14,7 @@ export const FORMS = {
 };
 
 const WAVE_PARS = /* glsl */ `
-uniform float uTime, uAmp, uFreq, uL, uEel, uTurn, uBite, uMouthY, uHingeZ, uJawT, uJawW;
+uniform float uTime, uAmp, uFreq, uL, uEel, uTurn, uBite, uMouthY, uHingeZ, uJawT, uJawW, uCoil;
 attribute float aT;
 varying float vT;
 varying vec3 vLocal;
@@ -28,6 +28,15 @@ const WAVE = /* glsl */ `
   transformed.x += sin(ph) * uAmp * env * uL;
   // изгиб при повороте
   transformed.x += uTurn * aT * aT * uL * 0.35;
+  // кольцо: тело змея сворачивается дугой вокруг точки справа от головы
+  if (uCoil > 0.001) {
+    float s = uL * 0.5 - transformed.z;
+    float th = s * uCoil;
+    float rr = 1.0 / uCoil - transformed.x;
+    transformed.x = 1.0 / uCoil - cos(th) * rr;
+    transformed.z = uL * 0.5 - sin(th) * rr;
+    transformed.y += th * 0.05 * uL;
+  }
   // укус: нижняя челюсть опускается на шарнире у уголков рта, голова чуть подаётся вперёд
   float jawZone = (1.0 - smoothstep(uJawT * 0.9, uJawT * 1.6, aT)) * smoothstep(uMouthY + uJawW, uMouthY - uJawW, position.y);
   float ja = uBite * 0.95 * jawZone;
@@ -121,6 +130,27 @@ function bodyGeometry(o) {
 }
 
 // плоская фигура плавника → геометрия в пространстве рыбы с aT
+// склейка деталей одного материала в одну геометрию: меньше вызовов отрисовки на телефоне
+function mergeParts(geos) {
+  const names = ['position', 'normal', 'aT'];
+  const data = { position: [], normal: [], aT: [] }, idx = [];
+  let off = 0;
+  for (const g of geos) {
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const n = g.attributes.position.count;
+    for (const k of names) { const a = g.attributes[k]; for (let i = 0; i < n * a.itemSize; i++) data[k].push(a.array[i]); }
+    if (g.index) for (let i = 0; i < g.index.count; i++) idx.push(g.index.getX(i) + off);
+    else for (let i = 0; i < n; i++) idx.push(i + off);
+    off += n;
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(data.position, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(data.normal, 3));
+  out.setAttribute('aT', new THREE.Float32BufferAttribute(data.aT, 1));
+  out.setIndex(idx);
+  return out;
+}
+
 function finGeometry(shape, place, L) {
   const g = new THREE.ShapeGeometry(shape, 8);
   place(g);
@@ -148,7 +178,7 @@ export class FishBody {
     this.object.add(this.root);
     this.u = {
       uTime: { value: 0 }, uAmp: { value: o.amp }, uFreq: { value: o.freq }, uL: { value: o.L }, uEel: { value: o.eel ? 1 : 0 },
-      uTurn: { value: 0 }, uBite: { value: 0 }, uMouthY: { value: 0 }, uHingeZ: { value: 0 }, uJawT: { value: 0.1 }, uJawW: { value: 0.02 },
+      uTurn: { value: 0 }, uBite: { value: 0 }, uMouthY: { value: 0 }, uHingeZ: { value: 0 }, uJawT: { value: 0.1 }, uJawW: { value: 0.02 }, uCoil: { value: 0 },
       uTop: { value: new THREE.Color(o.top) }, uBelly: { value: new THREE.Color(o.belly) }, uStripe: { value: new THREE.Color(o.stripe) },
       uR: { value: o.R }, uPattern: { value: formKey === 'flock' || formKey === 'vital' ? 1 : 0.5 }, uGlow: { value: formKey === 'light' ? 0.6 : 0.05 }, uHurt: { value: 0 },
     };
@@ -166,7 +196,13 @@ export class FishBody {
     this.buildExtras();
     this.buildLegacy();
     this.bakeParts();
-    this.root.traverse((m) => { if (m.isMesh) { m.castShadow = false; m.frustumCulled = false; } });
+    // отсечение по кадру: сфера с запасом на изгиб тела
+    this.root.traverse((m) => {
+      if (!m.isMesh) return;
+      m.castShadow = false;
+      m.geometry.computeBoundingSphere();
+      m.geometry.boundingSphere.radius = Math.max(m.geometry.boundingSphere.radius * 1.3, this.o.L * 0.65);
+    });
   }
 
   // точка на поверхности тела: t вдоль, a — угол сечения
@@ -377,11 +413,16 @@ export class FishBody {
       const p = g.attributes.position, ts = new Float32Array(p.count);
       for (let i = 0; i < p.count; i++) ts[i] = Math.min(1, Math.max(0, 0.5 - p.getZ(i) / L));
       g.setAttribute('aT', new THREE.BufferAttribute(ts, 1));
-      if (!cache.has(m.material)) cache.set(m.material, this.waveMaterial(m.material));
-      const nm = new THREE.Mesh(g, cache.get(m.material));
-      nm.frustumCulled = false;
+      if (!cache.has(m.material)) cache.set(m.material, { mat: this.waveMaterial(m.material), geos: [] });
+      cache.get(m.material).geos.push(g);
       m.parent.remove(m);
-      this.root.add(nm);
+    }
+    // по одной сетке на материал
+    for (const { mat, geos } of cache.values()) this.root.add(new THREE.Mesh(mergeParts(geos), mat));
+    const fins = this.root.children.filter((c) => c.isMesh && c.material === this.finMat);
+    if (fins.length > 1) {
+      for (const f of fins) this.root.remove(f);
+      this.root.add(new THREE.Mesh(mergeParts(fins.map((f) => f.geometry)), this.finMat));
     }
   }
 

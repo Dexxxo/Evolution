@@ -31,7 +31,7 @@ export class Episode2 {
     player.lineage.ep = 2;
     player.lineage.ep2 = { startGen: player.lineage.generation, algae: 0, meat: 0, riftT: 0, smallOpenDeath: false, events: {}, called: false, said: {} };
     this.activate(player, null);
-    setTimeout(() => this.hud.toast('«' + this.lines.voice.start + '»', 6, true), 1500);
+    setTimeout(() => { if (player.lineage.era !== 2) this.hud.toast('«' + this.lines.voice.start + '»', 6, true); }, 1500);
   }
 
   activate(player, saved) {

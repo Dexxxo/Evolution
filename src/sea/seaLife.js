@@ -305,7 +305,7 @@ export class SeaLife {
     const g = this.g, p = g.p, L = g.L;
     m.st = Math.max(0, m.st - dt);
     // хлыст на рывке
-    if (L.whip && p.dashT > 0 && g.whipHit && !g.whipHit.has(m) && m.pos.distanceTo(p.pos) < 3) {
+    if (L.whip && p.whipT > 0 && g.whipHit && !g.whipHit.has(m) && m.pos.distanceTo(p.pos) < 3) {
       g.whipHit.add(m); this.damage(m, 10);
       if (!m.alive) return;
     }

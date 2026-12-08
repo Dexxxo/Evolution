@@ -7,6 +7,7 @@ import { legacyStats } from './legacy.js';
 import { SeaLife } from './seaLife.js';
 import { Brood, traitById } from './brood.js';
 import { SeaHouses } from './seaHouses.js';
+import { Abilities, ABILITY } from './abilities.js';
 
 // Эпоха II, шаг 1: игрок-рыба в открытом море. Движение как в MOBA, атака-укус, рывок,
 // еда (планктон и косяки мелкой рыбы), рост, хищные Тени. Состояние рода — в lineage.era2.
@@ -67,6 +68,10 @@ export class SeaGame {
     const e = (lineage.era2 ||= { gen: 1, eaten: 0, bonus: 0 });
     this.p = this.makePlayer(e);
     if (at) { this.p.pos.set(at.x, this.world.heightAt(at.x, at.z) + 3, at.z); }
+    (this.ab ||= new Abilities(this)).reset();
+    // кнопка Q: значок и название умения формы
+    const btn = document.getElementById('btnDash'), A = ABILITY[this.form] || ABILITY.hunter;
+    if (btn) { btn.querySelector('svg').innerHTML = A.icon; btn.setAttribute('aria-label', A.name); }
     this.renderer.view(this.world.scene, this.camera.cam);
     this.camera.snap(this.p.pos);
     this.active = true;
@@ -131,7 +136,7 @@ export class SeaGame {
       size: 1, growth: 0, satiety: 100, dna: 0, dnaNeed: 50, shell: shellMax, shellMax,
       age: 0, life: st.life * L.life, ageFrac: 0, ageStage() { const f = this.age / this.life; return f < 0.25 ? 'young' : f < 0.75 ? 'prime' : 'old'; }, dashCd: 0, dashT: 0, biteCd: 0, frost: 0,
       reserve: 0, divideCost: 100, suck: null, dead: false, radius: 0.8,
-      mod: { bite: true, dash: true, sucker: this.form === 'parasite' || L.sucker },
+      mod: { bite: true, dash: true, sucker: false }, // присоска угря — его умение на Q
       speed: st.speed * L.speed * (1 + e.bonus * 0.03), biteDmg: st.bite + L.bite,
     };
     p.pos.y = this.world.heightAt(p.pos.x, p.pos.z) + 4;
@@ -142,7 +147,7 @@ export class SeaGame {
   buildFood() {
     const n = 70, per = 10;
     this.plankton = [];
-    const geo = new THREE.IcosahedronGeometry(0.11, 1);
+    const geo = new THREE.IcosahedronGeometry(0.11, this.quality && this.quality.particles < 0.5 ? 0 : 1);
     const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#7dffa0').multiplyScalar(1.25) });
     this.planktonMesh = new THREE.InstancedMesh(geo, mat, n * per);
     this.planktonMesh.frustumCulled = false;
@@ -206,12 +211,13 @@ export class SeaGame {
     // рывок
     p.dashCd = Math.max(0, p.dashCd - dt);
     p.dashT = Math.max(0, p.dashT - dt);
-    if (actions.dash && p.dashCd <= 0 && !p.dead) { p.dashT = 0.35; p.dashCd = this.L.dashCd; this.whipHit = new Set(); this.audio.dash?.(); this.effects.burst(p.pos, '#bff6ff', 14, 2.5, 0.3); }
+    if (actions.dash) this.ab.cast();
     p.biteCd = Math.max(0, p.biteCd - dt);
     // движение: разворот плавный, скорость вдоль курса
-    if (!p.dead && !this.cine) {
-      const want = move.length();
-      if (want > 0.05) {
+    if (!p.dead && !this.cine && !this.ab.locked()) {
+      // рывок летит и без джойстика; наведённый бросок не сбивается
+      const want = p.dashT > 0 ? Math.max(1, move.length()) : move.length();
+      if (want > 0.05 && move.length() > 0.05 && !(p.dashT > 0 && this.ab.aim)) {
         const target = Math.atan2(move.x, move.y);
         let d = target - p.heading;
         while (d > Math.PI) d -= Math.PI * 2;
@@ -220,7 +226,7 @@ export class SeaGame {
         p.heading += Math.max(-dt * 5 * this.L.turn, Math.min(dt * 5 * this.L.turn, d));
         p.turn = turn;
       } else p.turn = 0;
-      const sp = p.speed * (1 + (p.size - 1) * 0.12) * Math.min(1, want) * (p.dashT > 0 ? 2.8 : 1) * (p.slowT > 0 ? 0.55 : 1);
+      const sp = p.speed * (1 + (p.size - 1) * 0.12) * Math.min(1, want) * (p.dashT > 0 ? 2.8 : 1) * (p.slowT > 0 ? 0.55 : 1) * this.ab.speedMul();
       const dir = new THREE.Vector3(Math.sin(p.heading), 0, Math.cos(p.heading));
       p.vel.x += (dir.x * sp - p.vel.x) * Math.min(1, dt * 3);
       p.vel.z += (dir.z * sp - p.vel.z) * Math.min(1, dt * 3);
@@ -246,11 +252,15 @@ export class SeaGame {
       p.ageFrac = Math.min(1, p.age / p.life);
       if (p.age >= p.life) { p.dead = true; p.deathCause = 'age'; }
     }
+    this.ab.update(dt);
     // тело
     const sc = SIZE_SCALE[p.size] * this.L.big;
     p.visual = (p.visual || sc) + (sc - (p.visual || sc)) * Math.min(1, dt * 2);
     p.radius = 0.55 * p.visual * (this.fish.o.L / 2);
     this.fish.setScale(p.visual);
+    // панцирник сжался: короче и выше, пластины сомкнуты
+    if (this.form === 'vital' && this.ab.t > 0) { this.fish.object.scale.z *= 0.72; this.fish.object.scale.y *= 1.12; }
+    this.updateFlash(dt);
     this.fish.object.position.copy(p.pos);
     this.fish.object.rotation.set(0, p.heading, 0);
     this.fish.update(dt, p.vel.length() / p.speed, p.turn || 0);
@@ -285,9 +295,49 @@ export class SeaGame {
     this.audio.tone?.(220, 0.25, 'triangle', 0.03, 1.2);
   }
 
+  // вспышка удильщика: белый экран на миг
+  updateFlash(dt) {
+    const el = document.getElementById('flash');
+    if (!el) return;
+    if (this.flash > 0) { this.flash = Math.max(0, this.flash - dt * 2.5); el.style.opacity = (this.flash * 0.75).toFixed(3); }
+    else if (el.style.opacity !== '0') el.style.opacity = '0';
+  }
+
+  // урон по любой цели (умения, бросок): true — цель погибла
+  strike(kind, o, dmg) {
+    const p = this.p;
+    if (kind === 'fish') {
+      if (!o.alive) return true;
+      o.alive = false; o.t = 30;
+      this.eat({ sat: 9, dna: 5, grow: 6 });
+      this.effects.burst(o.pos, '#ffe0c0', 10, 2.5, 0.3);
+      return true;
+    }
+    if (kind === 'pack') { this.life.damage(o, dmg); return !o.alive; }
+    if (kind === 'house') { this.houses.damage(o, dmg); return !o.alive; }
+    if (kind === 'shadow') {
+      o.hp -= dmg; o.f.state.hurt = 1; o.angry = 10;
+      if (o.hp <= 0) {
+        this.eat({ sat: 40, dna: 25, grow: 30 });
+        this.hud.toast('Тень повержена', 2.4);
+        this.effects.burst(o.pos, '#ff9a8a', 24, 3.5, 0.5);
+        o.hp = 60; o.stun = 0;
+        const ang = this.rng.float(0, 6.28);
+        o.pos.set(Math.cos(ang) * 180, 0, Math.sin(ang) * 120 - 40);
+        o.pos.y = this.world.heightAt(o.pos.x, o.pos.z) + 9;
+        if (this.atk?.o === o) this.atk = null;
+        return true;
+      }
+      return false;
+    }
+    return false;
+  }
+
   hurt(n, by) {
     const p = this.p;
     if (p.dead || p.god) return;
+    if (by && by !== 'hunger' && by !== 'abyss' && this.ab?.absorb()) return;
+    n *= this.ab ? this.ab.hurtMul() : 1;
     p.shell -= n;
     if (by && by !== 'hunger' && by !== 'abyss') {
       this.fish.state.hurt = 1; this.audio.hurt?.(); this.camera.shake = 0.4; this.sinceHit = 0;
@@ -462,7 +512,7 @@ export class SeaGame {
       sh.cd = Math.max(0, sh.cd - dt);
       sh.flee = Math.max(0, (sh.flee || 0) - dt);
       sh.stun = Math.max(0, (sh.stun || 0) - dt);
-      if (this.L.whip && p.dashT > 0 && this.whipHit && !this.whipHit.has(sh) && sh.pos.distanceTo(p.pos) < 3.5) {
+      if (this.L.whip && p.whipT > 0 && this.whipHit && !this.whipHit.has(sh) && sh.pos.distanceTo(p.pos) < 3.5) {
         this.whipHit.add(sh); sh.hp -= 10; sh.f.state.hurt = 1; sh.flee = 2;
         this.effects.burst(sh.pos, '#ffffff', 12, 3, 0.3);
       }
