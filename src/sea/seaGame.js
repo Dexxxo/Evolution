@@ -432,8 +432,10 @@ export class SeaGame {
       if (dmg > 2) this.fauna.bleed(o.pos, 0.7);
     }
     if (kind === 'crab' || kind === 'puffer' || kind === 'moray' || kind === 'corpse') return this.fauna.strike(kind, o, dmg);
+    if (kind === 'pack' || kind === 'shadow') this.houses.onPlayerHit(kind, o); // отбила рыбу Дома — долг
     if (kind === 'pack') { this.life.damage(o, dmg); return !o.alive; }
     if (kind === 'house') { this.houses.damage(o, dmg); return !o.alive; }
+    if (kind === 'hnest') return this.houses.biteNest(o);
     if (kind === 'shadow') {
       o.hp -= dmg; o.f.state.hurt = 1; o.angry = 15;
       if (o.hp <= 0) {
@@ -482,6 +484,7 @@ export class SeaGame {
     p.growth += food.grow;
     e.eaten++;
     this.stats.eaten++;
+    this.houses?.onEat();
     // Запас для икры копится у взрослой рыбы
     if (p.size >= 2 && p.satiety > 40 && p.reserve < p.divideCost) {
       p.reserve = Math.min(p.divideCost, p.reserve + food.grow * 1.6 * (this.L.reserve || 1));

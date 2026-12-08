@@ -22,6 +22,7 @@ export class TargetUi {
   name(kind, o) {
     if (kind === 'pack') return o.leader ? 'Вожак своры' : 'Барракуда';
     if (kind === 'house') return this.g.houses.name(o);
+    if (kind === 'hnest') return 'Икра Дома ' + this.g.houses.lines.title[o.key];
     return NAMES[kind] || '';
   }
 

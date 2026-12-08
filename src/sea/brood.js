@@ -51,7 +51,7 @@ const dotMat = new THREE.MeshBasicMaterial({ color: '#2a0e08' });
 const feedGeo = new THREE.IcosahedronGeometry(0.07, 0);
 const feedMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#e8ffd8').multiplyScalar(1.3) });
 
-function buildEggs(rng, n) {
+export function buildEggs(rng, n) {
   const eggs = new THREE.InstancedMesh(eggGeo, eggMat, n);
   const dots = new THREE.InstancedMesh(dotGeo, dotMat, n);
   const d = new THREE.Object3D();

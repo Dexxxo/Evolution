@@ -622,7 +622,8 @@ async function boot() {
     sea.start(L, L.seaKey);
     S.mode = 'fadeIn'; S.fadeT = 0;
     hud.show(true);
-    $('btnHouses').classList.add('hidden');
+    $('btnHouses').classList.remove('hidden');
+    $('btnHouses').textContent = 'Дома моря';
     $('genLabel').textContent = `Поколение ${L.generation} · ${L.seaForm || 'Род'}`;
     const intro = () => {
       setTimeout(() => hud.toast('Эпоха II · Безбрежье', 3.5), 600);
@@ -914,6 +915,9 @@ async function boot() {
     audio.click();
     const listEl = $('housesList');
     listEl.innerHTML = '';
+    if (sea.active) { showSeaHouses(listEl); return; }
+    $('housesTitle').textContent = 'Дома Колыбели';
+    $('housesNote').textContent = 'Обиды и долги передаются дочерям. Со временем они понемногу стираются.';
     const R = ep2.houses.rels(player);
     for (const k of HOUSE_KEYS) {
       const st = ep2.houses.state[k] || { gen: 1, name: HOUSE_NAMES[k][0] };
@@ -924,6 +928,26 @@ async function boot() {
     }
     $('housesPanel').classList.remove('hidden');
   });
+  // Дома моря: каждый идёт своим путём и в своём темпе
+  function showSeaHouses(listEl) {
+    $('housesTitle').textContent = 'Дома моря';
+    $('housesNote').textContent = 'Дома эволюционируют сами, по своему характеру. Обиды, долги и кровь передаются по роду.';
+    const byId = Object.fromEntries([...Object.values(seaMutData.trees).flat(2), ...seaMutData.common].map((m) => [m.id, m]));
+    const mutName = (id) => byId[id]?.name || id;
+    for (const k of HOUSE_KEYS) {
+      const I = sea.houses.info(k, mutName);
+      const d = document.createElement('div'); d.className = 'book-entry house-' + k;
+      const h = document.createElement('h3');
+      h.textContent = `${I.title} — ${I.feud ? 'кровная обида' : I.debt ? 'в долгу перед тобой' : relWord(I.rel)}`;
+      d.appendChild(h);
+      const add = (t) => { const q = document.createElement('p'); q.textContent = t; d.appendChild(q); };
+      add(`Глава: ${I.head}. Поколение ${I.gen}, ступень ${I.tier} из 3${I.path.length ? ': ' + I.path.join(', ') : ''}.${I.next ? ' Дальше: ' + I.next + '.' : ' Путь в море пройден.'}`);
+      add(I.about + '.');
+      if (I.mem.length) add('Помнят: ' + I.mem.join('; ') + '.');
+      listEl.appendChild(d);
+    }
+    $('housesPanel').classList.remove('hidden');
+  }
   $('btnHousesClose').addEventListener('click', () => { audio.click(); $('housesPanel').classList.add('hidden'); });
   $('btnEpMenu').addEventListener('click', () => { audio.click(); S.mode = 'play'; saveGame(); location.reload(); });
 
