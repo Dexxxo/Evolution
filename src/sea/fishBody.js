@@ -35,7 +35,7 @@ const WAVE = /* glsl */ `
 function makeMaterial(opts, uniforms, kind) {
   const m = kind === 'fin'
     ? new THREE.MeshPhysicalMaterial({ color: opts.fin, roughness: 0.4, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false, sheen: 0.6, sheenColor: new THREE.Color(opts.stripe) })
-    : new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.32, metalness: 0.15, clearcoat: 0.7, clearcoatRoughness: 0.3, iridescence: 0.55, iridescenceIOR: 1.4, sheen: 0.3, sheenColor: new THREE.Color(opts.stripe) });
+    : new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.42, metalness: 0.1, clearcoat: 0.35, clearcoatRoughness: 0.45, iridescence: 0.4, iridescenceIOR: 1.4, sheen: 0.4, sheenColor: new THREE.Color(opts.stripe) });
   m.userData.u = uniforms;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
@@ -64,12 +64,14 @@ function makeMaterial(opts, uniforms, kind) {
         vec2 sc = vec2(vT * 70.0, ang * 9.0);
         sc.y += mod(floor(sc.x), 2.0) * 0.5;
         float scale = smoothstep(0.15, 0.5, length(fract(sc) - 0.5));
-        c *= 1.0 - scale * 0.22 * smoothstep(-0.6, 0.6, side);
-        // полосы по бокам
-        float stripe = smoothstep(0.75, 0.95, sin(vT * 26.0 + ang * 0.4)) * uPattern * smoothstep(-0.5, 0.2, side) * (1.0 - smoothstep(0.8, 1.0, side));
-        c = mix(c, uStripe, stripe * 0.7);
-        // боковая линия
-        c = mix(c, uStripe, smoothstep(0.06, 0.0, abs(side - 0.05)) * 0.5 * (1.0 - vT));
+        c *= 1.0 - scale * 0.1 * smoothstep(-0.6, 0.6, side);
+        // продольная полоса по боку и тёмные пятнышки по спине — как у живых рыб
+        float band = smoothstep(0.12, 0.02, abs(side - 0.12)) * (1.0 - smoothstep(0.75, 1.0, vT)) * uPattern;
+        c = mix(c, uStripe, band * 0.55);
+        float spots = smoothstep(0.55, 0.75, sin(vT * 55.0 + ang * 3.0) * sin(ang * 17.0 + vT * 9.0)) * smoothstep(0.3, 0.8, side);
+        c *= 1.0 - spots * 0.18;
+        // светлое брюшко и мягкий перелив
+        c += vec3(0.08) * smoothstep(-0.2, -0.9, side);
         diffuseColor.rgb = c;
       `;
     }
@@ -131,6 +133,9 @@ export class FishBody {
     // наследие клетки: мутации рода становятся органами рыбы
     this.feat = new Set(opts.features || []);
     if (this.feat.has('dense')) o.R *= 1.08;
+    if (this.feat.has('liver')) { o.R *= 1.06; o.h *= 1.05; }
+    if (this.feat.has('camo')) { o.top = '#4a5236'; o.stripe = '#7a6a3a'; }
+    if (this.feat.has('electric')) o.stripe = '#6ad8ff';
     this.form = formKey;
     this.o = o;
     this.object = new THREE.Group();
@@ -204,7 +209,7 @@ export class FishBody {
     if (!o.eel || this.form === 'cold') {
       for (const s of [-1, 1]) {
         const ps = new THREE.Shape();
-        const pl = R * (this.form === 'hunter' ? 1.5 : 1.2) * (this.feat.has('cilia') ? 1.45 : 1);
+        const pl = R * (this.form === 'hunter' ? 1.5 : 1.2) * (this.feat.has('cilia') ? 1.45 : 1) * (this.feat.has('wings') ? 1.9 : 1);
         ps.moveTo(0, 0); ps.quadraticCurveTo(-pl * 0.4, pl * 0.5, -pl, pl * 0.15); ps.quadraticCurveTo(-pl * 0.6, -pl * 0.15, 0, 0);
         const anchor = this.surf(0.28, s > 0 ? -0.45 : Math.PI + 0.45, 0.95);
         add(finGeometry(ps, (g) => { g.rotateY(-Math.PI / 2); g.rotateZ(s * 0.9); g.translate(anchor.x, anchor.y, anchor.z); }, L));
@@ -239,19 +244,43 @@ export class FishBody {
       this.root.add(e);
       this.eyes.push(e);
     }
-    // зубы хищника и удильщика
-    if (this.form === 'hunter' || this.form === 'light' || this.feat.has('jaw')) {
-      const tooth = new THREE.MeshStandardMaterial({ color: '#f6f2e6', roughness: 0.3 });
-      const n = this.form === 'light' ? 9 : 7;
-      for (let i = 0; i < n; i++) {
-        const a = -Math.PI * 0.85 + (i / (n - 1)) * Math.PI * 0.7;
-        for (const jaw of [1, -1]) {
-          const p = this.surf(0.03 + Math.abs(i - (n - 1) / 2) * 0.012, jaw > 0 ? -0.15 - a * 0.05 : Math.PI + 0.15, 0.7);
-          const c = new THREE.Mesh(new THREE.ConeGeometry(o.R * 0.05, o.R * (this.form === 'light' ? 0.35 : 0.22), 5), tooth);
-          c.position.set(Math.cos(a + Math.PI / 2) * o.R * 0.35 * o.w, jaw * o.R * 0.06 - o.R * 0.12, o.L / 2 - 0.02 - Math.abs(i - (n - 1) / 2) * 0.012 * o.L);
-          c.rotation.x = jaw > 0 ? Math.PI : 0;
-          this.root.add(c);
-        }
+    this.buildMouth();
+  }
+
+  // пасть: тёмная щель по дуге от щеки до щеки, ровные ряды зубов сверху и снизу
+  buildMouth() {
+    const o = this.o, R = o.R;
+    const big = this.form === 'light';
+    const toothy = this.form === 'hunter' || big || this.feat.has('jaw') || this.feat.has('teeth') || this.feat.has('sharp_jaw');
+    const yM = -R * (big ? 0.12 : 0.18) * o.h;
+    const tc = o.eel ? 0.05 : big ? 0.2 : 0.13;
+    const corner = (s) => { const p = this.surf(tc, s > 0 ? -0.35 : Math.PI + 0.35, 1.0); p.y = yM; return p; };
+    const front = new THREE.Vector3(0, yM, o.L / 2 - R * 0.05);
+    const midL = this.surf(tc * 0.45, Math.PI + 0.6, 1.0); midL.y = yM;
+    const midR = this.surf(tc * 0.45, -0.6, 1.0); midR.y = yM;
+    const curve = new THREE.CatmullRomCurve3([corner(-1), midL, front, midR, corner(1)]);
+    // губа — тёмная щель
+    const lip = new THREE.Mesh(new THREE.TubeGeometry(curve, 40, R * (big ? 0.08 : 0.05), 6), new THREE.MeshStandardMaterial({ color: '#2a0c14', roughness: 0.6 }));
+    lip.scale.set(1.03, 1, 1);
+    this.root.add(lip);
+    if (!toothy) return;
+    const n = (big ? 8 : 6) + (this.feat.has('teeth') ? 4 : 0);
+    const len = R * (big ? 0.42 : this.feat.has('sharp_jaw') ? 0.3 : 0.2);
+    const tooth = new THREE.MeshStandardMaterial({ color: '#f4efe2', roughness: 0.3 });
+    const geo = new THREE.ConeGeometry(len * 0.28, len, 5);
+    for (let i = 0; i < n; i++) {
+      const u = 0.12 + (i / (n - 1)) * 0.76;
+      const p = curve.getPoint(u);
+      const tan = curve.getTangent(u);
+      const out = new THREE.Vector3(tan.z, 0, -tan.x).normalize(); // наружу от пасти
+      const k = 1 - Math.abs(u - 0.5) * 0.9; // спереди длиннее
+      for (const jaw of [1, -1]) {
+        const t = new THREE.Mesh(geo, tooth);
+        t.position.copy(p).addScaledVector(out, R * 0.05).add(new THREE.Vector3(0, jaw * R * 0.03, 0));
+        t.scale.setScalar(jaw > 0 ? k : k * 0.75);
+        t.rotation.x = jaw > 0 ? Math.PI : 0; // верхние смотрят вниз, нижние — вверх
+        t.position.y -= jaw * len * 0.35 * t.scale.y;
+        this.root.add(t);
       }
     }
   }
@@ -344,6 +373,41 @@ export class FishBody {
       for (let i = 0; i < 9; i++) { const p = this.surf(0.2 + (i % 5) * 0.12, Math.PI / 2 + (i % 3 - 1) * 0.55, 0.96); const m = add(new THREE.SphereGeometry(o.R * 0.11, 10, 6), mat, p); m.scale.y = 0.35; }
     }
     if (f.has('acid')) dots('#e8ff4a', 5, 0.15, 0.98, 0.03);
+    // органы моря
+    if (f.has('plates') && this.form !== 'vital') {
+      const plate = new THREE.MeshPhysicalMaterial({ color: '#b8a878', roughness: 0.5, clearcoat: 0.4 });
+      const geo = new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+      for (let i = 0; i < 6; i++) for (const a of [Math.PI / 2, 0.8, Math.PI - 0.8]) {
+        const p = this.surf(0.18 + i * 0.09, a, 0.93);
+        const m = new THREE.Mesh(geo, plate);
+        m.position.copy(p); m.scale.set(o.R * 0.28, o.R * 0.1, o.R * 0.34);
+        m.lookAt(p.clone().add(new THREE.Vector3(Math.cos(a), Math.sin(a), 0))); m.rotateX(Math.PI / 2);
+        this.root.add(m);
+      }
+    }
+    if (f.has('venom')) {
+      const mat = new THREE.MeshStandardMaterial({ color: '#d8282a', roughness: 0.35, emissive: new THREE.Color('#5a0808'), emissiveIntensity: 0.6 });
+      for (let i = 0; i < 7; i++) { const p = this.surf(0.2 + i * 0.075, Math.PI / 2 + (i % 2 ? 0.25 : -0.25), 0.96); add(new THREE.ConeGeometry(o.R * 0.05, o.R * 0.6, 5), mat, p, p.clone().add(new THREE.Vector3(0, 1, -0.4))); }
+    }
+    if (f.has('electric') || f.has('lateral')) { this.u.uPattern.value = 1; this.u.uGlow.value = Math.max(this.u.uGlow.value, f.has('electric') ? 0.55 : 0.25); }
+    if (f.has('ink')) {
+      const sac = new THREE.Mesh(new THREE.SphereGeometry(o.R * 0.32, 12, 8), new THREE.MeshPhysicalMaterial({ color: '#1a1420', roughness: 0.3, clearcoat: 1 }));
+      sac.position.copy(this.surf(0.42, -Math.PI / 2, 0.85)); sac.scale.set(0.8, 0.7, 1.2);
+      this.root.add(sac);
+    }
+    if (f.has('gills')) {
+      const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#5affd8').multiplyScalar(1.8) });
+      for (const s of [-1, 1]) for (let i = 0; i < 3; i++) {
+        const p = this.surf(0.16 + i * 0.03, s > 0 ? -0.1 : Math.PI + 0.1, 1.0);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.01, o.R * 0.5, 0.015), mat);
+        m.position.copy(p); this.root.add(m);
+      }
+    }
+    if (f.has('whip')) {
+      const tail = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, -o.L / 2), new THREE.Vector3(0.05, 0.02, -o.L / 2 - o.L * 0.3), new THREE.Vector3(-0.05, -0.02, -o.L / 2 - o.L * 0.6)]);
+      this.root.add(new THREE.Mesh(new THREE.TubeGeometry(tail, 20, 0.012, 5), new THREE.MeshStandardMaterial({ color: o.fin, roughness: 0.4 })));
+    }
+    if (f.has('regen')) { this.bodyMat.iridescence = 1; this.bodyMat.iridescenceIOR = 1.8; }
     if (f.has('slime')) { this.bodyMat.clearcoat = 1; this.bodyMat.clearcoatRoughness = 0.05; this.bodyMat.iridescence = 1; }
     if (f.has('sucker') && this.form !== 'parasite') {
       const d = new THREE.Mesh(new THREE.TorusGeometry(o.R * 0.35, o.R * 0.08, 8, 20), new THREE.MeshPhysicalMaterial({ color: '#c86a7a', roughness: 0.4 }));

@@ -51,14 +51,58 @@ export class SeaGame {
       this.buildShadows();
     }
     if (this.fish) { this.world.scene.remove(this.fish.object); this.fish.dispose(); }
-    this.L = legacyStats(lineage.mutations);
-    this.fish = new FishBody(formKey, { features: lineage.mutations });
-    this.world.scene.add(this.fish.object);
+    lineage.seaMuts ||= [];
+    this.computeStats();
+    this.buildFish();
     const e = (lineage.era2 ||= { gen: 1, eaten: 0, bonus: 0 });
     this.p = this.makePlayer(e);
     this.renderer.view(this.world.scene, this.camera.cam);
     this.camera.snap(this.p.pos);
     this.active = true;
+  }
+
+  computeStats() {
+    const L = legacyStats(this.lineage.mutations);
+    const sm = this.lineage.seaMuts || [];
+    const n = (id) => sm.filter((m) => m === id).length;
+    L.speed *= (n('wings') ? 1.12 : 1) * Math.pow(0.96, n('plates'));
+    L.turn += n('wings') * 0.4;
+    L.bite += n('teeth') * 4;
+    L.shell += n('plates') * 15;
+    L.thorns += n('venom') * 8;
+    L.venom = n('venom') > 0;
+    L.stun = n('electric') > 0;
+    L.ink = n('ink') > 0;
+    L.hidden *= n('camo') ? 0.7 : 1;
+    L.hunger *= n('liver') ? 0.7 : 1;
+    L.heal = (n('liver') ? 0.4 : 0) + (n('regen') ? 1.4 : 0);
+    L.gills = n('gills') > 0;
+    L.whip = n('whip') > 0;
+    L.sight *= n('lateral') ? 2 : 1;
+    this.L = L;
+  }
+
+  buildFish() {
+    if (this.fish) { this.world.scene.remove(this.fish.object); this.fish.dispose(); }
+    this.fish = new FishBody(this.form, { features: [...this.lineage.mutations, ...(this.lineage.seaMuts || [])] });
+    this.world.scene.add(this.fish.object);
+  }
+
+  // новая мутация моря: тело перестраивается, показатели пересчитываются
+  applyMutation(id) {
+    const p = this.p, st = FORM_STATS[this.form] || FORM_STATS.hunter, e = this.lineage.era2;
+    this.lineage.seaMuts.push(id);
+    this.computeStats();
+    this.buildFish();
+    const L = this.L;
+    const frac = p.shell / p.shellMax;
+    p.shellMax = Math.round((st.shell + L.shell) * (1 + e.bonus * 0.06) * Math.pow(1.25, p.size - 1));
+    p.shell = Math.max(1, frac * p.shellMax);
+    p.speed = st.speed * L.speed * (1 + e.bonus * 0.03);
+    p.biteDmg = st.bite + L.bite;
+    p.mod.sucker = this.form === 'parasite' || L.sucker;
+    this.effects.ring(p.pos, '#7ff7ff', 50, 6, 0.6);
+    this.effects.burst(p.pos, '#ffffff', 26, 4, 0.4, 1.2);
   }
 
   makePlayer(e) {
@@ -145,7 +189,7 @@ export class SeaGame {
     // рывок
     p.dashCd = Math.max(0, p.dashCd - dt);
     p.dashT = Math.max(0, p.dashT - dt);
-    if (actions.dash && p.dashCd <= 0 && !p.dead) { p.dashT = 0.35; p.dashCd = this.L.dashCd; this.audio.dash?.(); this.effects.burst(p.pos, '#bff6ff', 14, 2.5, 0.3); }
+    if (actions.dash && p.dashCd <= 0 && !p.dead) { p.dashT = 0.35; p.dashCd = this.L.dashCd; this.whipHit = new Set(); this.audio.dash?.(); this.effects.burst(p.pos, '#bff6ff', 14, 2.5, 0.3); }
     p.biteCd = Math.max(0, p.biteCd - dt);
     // движение: разворот плавный, скорость вдоль курса
     if (!p.dead) {
@@ -173,6 +217,13 @@ export class SeaGame {
       // голод и возраст
       p.satiety = Math.max(0, p.satiety - dt * 0.8 * this.L.hunger);
       if (this.L.photo && W.zone === 'shallows') p.satiety = Math.min(100, p.satiety + dt * 0.7);
+      this.sinceHit = (this.sinceHit || 0) + dt;
+      if (this.L.heal && this.sinceHit > 5) p.shell = Math.min(p.shellMax, p.shell + this.L.heal * dt);
+      if (W.zone === 'abyss' && !this.L.gills) {
+        this.hurt(dt * 1.5, 'abyss');
+        if (!this.saidAbyss) { this.saidAbyss = true; this.hud.showHint('Давление бездны давит на тело. Глубинные жабры помогут здесь выжить', 6); }
+      }
+      this.inkCd = Math.max(0, (this.inkCd || 0) - dt);
       if (p.satiety <= 0) this.hurt(dt * 2, 'hunger');
       p.age += dt;
       p.ageFrac = Math.min(1, p.age / p.life);
@@ -202,7 +253,17 @@ export class SeaGame {
     const p = this.p;
     if (p.dead || p.god) return;
     p.shell -= n;
-    if (by && by !== 'hunger') { this.fish.state.hurt = 1; this.audio.hurt?.(); this.camera.shake = 0.4; }
+    if (by && by !== 'hunger' && by !== 'abyss') {
+      this.fish.state.hurt = 1; this.audio.hurt?.(); this.camera.shake = 0.4; this.sinceHit = 0;
+      // чернила: все хищники теряют тебя
+      if (this.L.ink && this.inkCd <= 0) {
+        this.inkCd = 20;
+        this.effects.burst(p.pos, '#141018', 60, 6, 0.9, 3);
+        for (const sh of this.shadows) { sh.flee = 4; sh.chasing = false; }
+        for (const pk of this.packs || []) pk.flee = 4;
+        this.hud.toast('Чернила!', 1.6);
+      }
+    }
     if (p.shell <= 0) { p.shell = 0; p.dead = true; p.deathCause = by === 'hunger' ? 'hunger' : 'shell'; p.lastHitBy = by; }
   }
 
@@ -221,11 +282,7 @@ export class SeaGame {
     }
     if (p.dna >= p.dnaNeed) {
       p.dna = 0; p.dnaNeed = Math.round(p.dnaNeed * 1.4);
-      e.bonus++;
-      p.speed *= 1.03; p.shellMax = Math.round(p.shellMax * 1.06); p.shell = Math.min(p.shellMax, p.shell + 6);
-      this.hud.toast('Тело крепнет', 2.4);
-      this.hud.showHint('Новые мутации моря появятся в следующем шаге. Пока ДНК делает тело быстрее и крепче', 5);
-      this.audio.dnaFull?.();
+      this.hooks?.offerMutation?.();
     }
   }
 
@@ -268,6 +325,7 @@ export class SeaGame {
         const sh = a.o;
         sh.hp -= p.biteDmg * this.L.pierce * (p.size >= 3 ? 1.5 : 1);
         sh.f.state.hurt = 1; sh.flee = 2.5; sh.angry = 10;
+        if (this.L.stun) { sh.stun = 1.5; this.effects.burst(sh.pos, '#6ad8ff', 18, 3, 0.3); }
         this.effects.burst(sh.pos, '#ff9a8a', 14, 3, 0.35);
         if (!this.L.pierce || this.L.pierce < 2) { if (!this.saidPierce) { this.saidPierce = true; this.hud.showHint('Тень крепкая. Клыки (Острые челюсти) и рост пробивают её лучше', 5); } }
         if (sh.hp <= 0) {
@@ -340,6 +398,12 @@ export class SeaGame {
     for (const sh of this.shadows) {
       sh.cd = Math.max(0, sh.cd - dt);
       sh.flee = Math.max(0, (sh.flee || 0) - dt);
+      sh.stun = Math.max(0, (sh.stun || 0) - dt);
+      if (this.L.whip && p.dashT > 0 && this.whipHit && !this.whipHit.has(sh) && sh.pos.distanceTo(p.pos) < 3.5) {
+        this.whipHit.add(sh); sh.hp -= 10; sh.f.state.hurt = 1; sh.flee = 2;
+        this.effects.burst(sh.pos, '#ffffff', 12, 3, 0.3);
+      }
+      if (sh.stun > 0) { sh.f.update(dt, 0, 0); continue; }
       const zoneP = seaZoneAt(p.pos.x, p.pos.z);
       const safe = zoneP === 'reef' || zoneP === 'kelp' || zoneP === 'shallows';
       const dP = sh.pos.distanceTo(p.pos);
@@ -374,7 +438,7 @@ export class SeaGame {
           sh.cd = 1.6; sh.f.state.bite = 1;
           this.hurt(12 * this.L.armor, 'Тень');
           this.effects.burst(p.pos, '#ff6a5a', 14, 3, 0.35);
-          sh.flee = this.L.acid ? 4 : 1.2;
+          sh.flee = this.L.acid || this.L.venom ? 4 : 1.2;
           if (this.L.thorns) { sh.hp -= this.L.thorns; sh.f.state.hurt = 1; this.effects.burst(sh.pos, '#e8d0a0', 8, 2, 0.3); }
         }
       }

@@ -57,7 +57,7 @@ export class MutationCards {
     this.clearBodies();
   }
 
-  open(options, owned, onPick) {
+  open(options, owned, onPick, makeBody) {
     this.active = true;
     this.row.innerHTML = '';
     this.clearBodies();
@@ -71,10 +71,14 @@ export class MutationCards {
       card.querySelector('.look').textContent = m.look;
       card.addEventListener('click', () => { if (!this.active) return; this.close(); onPick(m, i); });
       this.row.appendChild(card);
-      const body = new CellBody(PALETTES.player, 1.3 + i);
-      body.setMutations([...owned, m.id]);
-      body.sprout(m.id);
-      for (const k in body.parts) if (k === m.id || (m.id === 'sharp_jaw' && k === 'sharp_jaw')) body.parts[k].grow = 0.001;
+      let body;
+      if (makeBody) body = makeBody(m, i);
+      else {
+        body = new CellBody(PALETTES.player, 1.3 + i);
+        body.setMutations([...owned, m.id]);
+        body.sprout(m.id);
+        for (const k in body.parts) if (k === m.id || (m.id === 'sharp_jaw' && k === 'sharp_jaw')) body.parts[k].grow = 0.001;
+      }
       this.scene.add(body.object);
       this.bodies.push(body);
     });

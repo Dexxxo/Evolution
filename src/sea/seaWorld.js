@@ -26,15 +26,14 @@ export function seaZoneAt(x, z) {
   return best;
 }
 
-const FOG = { shallows: '#1d7894', reef: '#16648a', kelp: '#124a58', bones: '#10344c', abyss: '#061628', open: '#0f5476' };
+const FOG = { shallows: '#1690b4', reef: '#127aa6', kelp: '#0e5a6a', bones: '#0d3c5c', abyss: '#04122a', open: '#0c6290' };
 
 export class SeaWorld {
   constructor(q = { fronds: 1, particles: 1 }) {
     this.q = q;
     this.scene = new THREE.Scene();
     this.fogColor = new THREE.Color(FOG.shallows);
-    this.scene.fog = new THREE.FogExp2(this.fogColor.clone(), 0.012);
-    this.scene.background = this.fogColor.clone();
+    this.scene.fog = new THREE.FogExp2(this.fogColor.clone(), 0.009);
     this.rng = new Rng(4242);
     this.noise = makeNoise2D(77);
     this.ticks = [];
@@ -44,14 +43,42 @@ export class SeaWorld {
     sun.position.set(30, 80, 20);
     this.scene.add(hemi, sun);
     this.hemi = hemi; this.sun = sun;
+    this.buildDome();
     this.buildFloor();
     this.buildSurface();
     this.buildRays();
     this.buildKelp();
+    this.buildShallowsLife();
     this.buildReef();
     this.buildBones();
     this.buildRocks();
     this.buildSnow();
+  }
+
+  // купол воды: светлая поверхность сверху, глубина темнеет вниз
+  buildDome() {
+    this.domeU = { uHorizon: { value: new THREE.Color(FOG.shallows) }, uTime: { value: 0 } };
+    this.ticks.push(this.domeU);
+    const m = new THREE.Mesh(new THREE.SphereGeometry(500, 32, 16), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false, uniforms: this.domeU,
+      vertexShader: 'varying vec3 vD; void main(){ vD = normalize(position); vec4 p = projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position = p.xyww; }',
+      fragmentShader: `uniform vec3 uHorizon; uniform float uTime; varying vec3 vD; ${NOISE3}
+        void main(){
+          float y = vD.y;
+          vec3 up = mix(uHorizon, vec3(0.55, 0.92, 1.0), 0.75);
+          vec3 down = uHorizon * 0.25;
+          vec3 c = y > 0.0 ? mix(uHorizon, up, pow(y, 0.7)) : mix(uHorizon, down, pow(-y, 0.6));
+          // мерцание солнца сквозь воду
+          float sun = pow(max(0.0, dot(vD, normalize(vec3(0.3, 1.0, 0.2)))), 24.0);
+          c += vec3(1.0, 0.98, 0.9) * sun * 0.6;
+          c += up * 0.08 * (snoise(vD * 6.0 + vec3(0.0, uTime * 0.1, 0.0)) * 0.5 + 0.5) * smoothstep(0.2, 0.9, y);
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+    }));
+    m.frustumCulled = false;
+    m.renderOrder = -10;
+    this.dome = m;
+    this.scene.add(m);
   }
 
   // высота дна
@@ -101,7 +128,11 @@ export class SeaWorld {
           vec2 p = vW.xz;
           float n = snoise(vec3(p * 0.08, 0.0)) * 0.5 + 0.5;
           float ripple = sin(p.x * 1.3 + snoise(vec3(p * 0.15, 1.0)) * 3.0) * 0.5 + 0.5;
-          vec3 sand = mix(vec3(0.5, 0.46, 0.36), vec3(0.62, 0.56, 0.42), n) * (0.86 + ripple * 0.14);
+          vec3 sand = mix(vec3(0.72, 0.62, 0.44), vec3(0.88, 0.78, 0.56), n) * (0.82 + ripple * 0.18);
+          // тёмные пятна ила и зелёные заросли на песке
+          float patchN = snoise(vec3(p * 0.05, 3.0)) * 0.5 + 0.5;
+          sand = mix(sand, vec3(0.36, 0.5, 0.26), smoothstep(0.65, 0.85, patchN) * 0.45);
+          sand = mix(sand, vec3(0.3, 0.26, 0.2), smoothstep(0.35, 0.2, patchN) * 0.5);
           vec3 rock = mix(vec3(0.42, 0.36, 0.38), vec3(0.62, 0.42, 0.46), n);
           vec3 mud = mix(vec3(0.16, 0.22, 0.14), vec3(0.24, 0.3, 0.18), n);
           vec3 deep = vec3(0.1, 0.14, 0.2);
@@ -113,11 +144,13 @@ export class SeaWorld {
           float light = 0.35 + 0.65 * clamp(dot(normalize(vN), normalize(vec3(0.3, 1.0, 0.2))), 0.0, 1.0);
           // каустика ярче на мелководье
           float depthK = smoothstep(-30.0, -6.0, vW.y);
-          float cs = caustics(p * 0.22, uTime * 1.1) * depthK;
+          float cs = caustics(p * 0.95, uTime * 1.1) * depthK;
           c *= light;
           // вода поглощает красный: дно синеет с глубиной
-          c *= mix(vec3(0.42, 0.72, 0.82), vec3(0.62, 0.86, 0.9), depthK);
-          c += vec3(0.6, 0.9, 1.0) * cs * 0.3;
+          c *= mix(vec3(0.4, 0.62, 0.8), vec3(0.78, 0.92, 0.96), depthK);
+          // цвета заданы в sRGB — переводим в линейное пространство, как ждёт конвейер
+          c = pow(c, vec3(2.2));
+          c += vec3(0.45, 0.8, 0.85) * cs * 0.22;
           gl_FragColor = vec4(c, 1.0);
           #include <fog_fragment>
         }`,
@@ -140,7 +173,7 @@ export class SeaWorld {
           float cell = pow(1.0 - abs(n - n2), 6.0);
           vec3 c = mix(vec3(0.3, 0.75, 0.85), vec3(0.85, 1.0, 1.0), cell);
           float fade = 1.0 - smoothstep(60.0, 300.0, length(vW.xz - cameraPosition.xz));
-          gl_FragColor = vec4(c, (0.35 + cell * 0.5) * fade);
+          gl_FragColor = vec4(pow(c, vec3(2.2)), (0.35 + cell * 0.5) * fade);
         }`,
     }));
     m.rotation.x = Math.PI / 2;
@@ -151,13 +184,13 @@ export class SeaWorld {
 
   // лучи света от поверхности
   buildRays() {
-    const n = Math.round(26 * this.q.particles + 6);
+    const n = Math.round(70 * this.q.particles + 16);
     const u = { uTime: { value: 0 } };
     this.ticks.push(u);
     const mat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, uniforms: u,
-      vertexShader: 'varying vec2 vUv; varying float vSeed; attribute float aSeed; void main(){ vUv = uv; vSeed = aSeed; gl_Position = projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.0); }',
-      fragmentShader: 'uniform float uTime; varying vec2 vUv; varying float vSeed; void main(){ float x = abs(vUv.x - 0.5) * 2.0; float a = (1.0 - x * x) * smoothstep(0.0, 0.5, vUv.y) * (1.0 - smoothstep(0.9, 1.0, vUv.y)); a *= 0.5 + 0.5 * sin(uTime * 0.5 + vSeed * 20.0); gl_FragColor = vec4(vec3(0.75, 0.95, 1.0) * a * 0.09, a * 0.09); }',
+      vertexShader: 'varying vec2 vUv; varying float vSeed; varying float vD; attribute float aSeed; void main(){ vUv = uv; vSeed = aSeed; vec4 mv = modelViewMatrix*instanceMatrix*vec4(position,1.0); vD = -mv.z; gl_Position = projectionMatrix*mv; }',
+      fragmentShader: 'uniform float uTime; varying vec2 vUv; varying float vSeed; varying float vD; void main(){ float x = abs(vUv.x - 0.5) * 2.0; float a = (1.0 - x * x) * smoothstep(0.0, 0.6, vUv.y) * (1.0 - smoothstep(0.9, 1.0, vUv.y)); a *= 0.55 + 0.45 * sin(uTime * 0.5 + vSeed * 20.0); a *= smoothstep(10.0, 40.0, vD) * 0.09; gl_FragColor = vec4(vec3(0.8, 0.97, 1.0) * a, a); }',
     });
     const geo = new THREE.PlaneGeometry(1, 1);
     geo.translate(0, 0.5, 0);
@@ -166,11 +199,11 @@ export class SeaWorld {
     const d = new THREE.Object3D();
     for (let i = 0; i < n; i++) {
       seeds[i] = Math.random();
-      const x = this.rng.float(-200, 200), z = this.rng.float(-160, 200);
+      const x = this.rng.float(-200, 200), z = i < n * 0.45 ? this.rng.float(80, 210) : this.rng.float(-160, 200);
       const y = this.heightAt(x, z);
       d.position.set(x, y, z);
       d.rotation.set(0, this.rng.float(0, Math.PI), 0.25);
-      d.scale.set(this.rng.float(5, 14), SEA.surfaceY - y + 4, 1);
+      d.scale.set(this.rng.float(3, 8), SEA.surfaceY - y + 4, 1);
       d.updateMatrix();
       im.setMatrixAt(i, d.matrix);
     }
@@ -179,28 +212,56 @@ export class SeaWorld {
     this.scene.add(im);
   }
 
-  // водорослевый лес: высокие качающиеся ленты
+  // водорослевый лес: стебли с листьями-лопастями и пузырьками-поплавками, как настоящая ламинария
+  kelpGeometry() {
+    // в настоящих размерах: высота 24, листья ~2 единицы
+    const H = 24, parts = [];
+    const stem = new THREE.CylinderGeometry(0.1, 0.2, H, 6, 24, true);
+    stem.translate(0, H / 2, 0);
+    parts.push(stem);
+    const leaf = (y, side, len, wid) => {
+      const sh = new THREE.Shape();
+      sh.moveTo(0, 0);
+      sh.bezierCurveTo(len * 0.25, wid, len * 0.7, wid * 0.8, len, 0);
+      sh.bezierCurveTo(len * 0.7, -wid * 0.6, len * 0.25, -wid * 0.7, 0, 0);
+      const g = new THREE.ShapeGeometry(sh, 8);
+      g.rotateX(0.5 * (side > Math.PI ? 1 : -1));
+      g.rotateZ(0.55);
+      g.rotateY(side);
+      g.translate(0, y, 0);
+      return g;
+    };
+    for (let i = 0; i < 15; i++) {
+      const y = 2.5 + i * 1.45;
+      const len = 2.6 * (1 - i / 22), wid = 0.55 * (1 - i / 26);
+      const side = (i % 2 ? 0 : Math.PI) + i * 0.9;
+      parts.push(leaf(y, side, len, wid));
+      const bub = new THREE.SphereGeometry(0.16, 8, 6);
+      bub.translate(Math.cos(side) * 0.25, y, -Math.sin(side) * 0.25);
+      parts.push(bub);
+    }
+    return mergeGeos(parts);
+  }
+
   buildKelp() {
     const Z = SEA.zones.kelp;
-    const n = Math.round(420 * this.q.fronds + 80);
-    const seg = this.q.fronds < 0.5 ? 10 : 18;
-    const geo = new THREE.PlaneGeometry(1, 1, 1, seg);
-    geo.translate(0, 0.5, 0);
+    const n = Math.round(300 * this.q.fronds + 60);
+    const geo = this.kelpGeometry();
     const u = { uTime: { value: 0 } };
     this.ticks.push(u);
-    const mat = new THREE.MeshStandardMaterial({ color: '#5a7a2a', roughness: 0.7, side: THREE.DoubleSide });
+    const mat = new THREE.MeshStandardMaterial({ color: '#7a8a2a', roughness: 0.55, side: THREE.DoubleSide, emissive: new THREE.Color('#2a3a08'), emissiveIntensity: 0.6 });
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uTime = u.uTime;
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; varying float vH;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>
-          vH = position.y;
           float ph = instanceMatrix[3].x * 0.13 + instanceMatrix[3].z * 0.11;
-          float k = position.y * position.y;
-          transformed.x += (sin(uTime * 0.6 + ph + position.y * 2.5) * 0.18 + 0.12) * k * 1.2;
-          transformed.z += cos(uTime * 0.45 + ph * 1.3 + position.y * 2.0) * 0.12 * k;
-          transformed.x *= 1.0 - position.y * 0.4;`);
+          float yy = position.y / 24.0;
+          vH = yy;
+          float k = yy * yy;
+          transformed.x += (sin(uTime * 0.55 + ph + yy * 2.5) * 1.4 + 1.1) * k;
+          transformed.z += cos(uTime * 0.42 + ph * 1.3 + yy * 2.0) * 1.1 * k;`);
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = mix(vec3(0.18,0.24,0.08), vec3(0.62,0.66,0.22), vH) * (0.85 + 0.15 * sin(vH * 60.0));');
+        .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = mix(vec3(0.32,0.26,0.08), vec3(0.72,0.7,0.2), vH);');
     };
     const im = new THREE.InstancedMesh(geo, mat, n);
     const d = new THREE.Object3D();
@@ -209,15 +270,85 @@ export class SeaWorld {
       if (i < n * 0.85) { const a = this.rng.float(0, Math.PI * 2), r = Math.sqrt(this.rng.float(0, 1)) * Z.r; x = Z.x + Math.cos(a) * r; z = Z.z + Math.sin(a) * r; }
       else { x = this.rng.float(-200, 200); z = this.rng.float(-140, 200); }
       const y = this.heightAt(x, z);
-      const h = this.rng.float(14, 30) * (i < n * 0.85 ? 1 : 0.5);
+      const h = Math.min(this.rng.float(0.6, 1.35) * (i < n * 0.85 ? 1 : 0.5), (SEA.surfaceY - y - 2) / 24);
       d.position.set(x, y - 0.3, z);
-      d.rotation.set(0, this.rng.float(0, Math.PI), 0);
-      d.scale.set(this.rng.float(0.9, 1.6), Math.min(h, SEA.surfaceY - y - 2), 1);
+      d.rotation.set(0, this.rng.float(0, Math.PI * 2), 0);
+      d.scale.setScalar(h);
       d.updateMatrix();
       im.setMatrixAt(i, d.matrix);
     }
     im.frustumCulled = false;
     this.scene.add(im);
+  }
+
+  // жизнь мелководья: морская трава, актинии, морские звёзды, ракушки, кусты кораллов
+  buildShallowsLife() {
+    const Z = SEA.zones.shallows, k = this.q.fronds;
+    const inShallows = () => { const a = this.rng.float(0, Math.PI * 2), r = Math.sqrt(this.rng.float(0, 1)) * Z.r * 1.3; return [Z.x + Math.cos(a) * r, Z.z + Math.sin(a) * r]; };
+    const d = new THREE.Object3D(), c = new THREE.Color();
+    // трава
+    const gN = Math.round(2600 * k + 600);
+    const blade = new THREE.PlaneGeometry(0.22, 1, 1, 4);
+    blade.translate(0, 0.5, 0);
+    const gu = { uTime: { value: 0 } };
+    this.ticks.push(gu);
+    const gm = new THREE.MeshStandardMaterial({ color: '#7ad04a', roughness: 0.55, side: THREE.DoubleSide, emissive: new THREE.Color('#1a4a10'), emissiveIntensity: 0.5 });
+    gm.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = gu.uTime;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; varying float vH;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n vH = position.y; float ph = instanceMatrix[3].x * 0.7 + instanceMatrix[3].z * 0.5; transformed.x += sin(uTime * 1.2 + ph) * 0.25 * position.y * position.y;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vH;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb *= 0.45 + vH * 0.75;');
+    };
+    const grass = new THREE.InstancedMesh(blade, gm, gN);
+    for (let i = 0; i < gN; i++) {
+      // трава кустиками
+      const [x0, z0] = i % 12 === 0 || !this._g ? (this._g = inShallows()) : this._g;
+      const x = x0 + this.rng.float(-2.5, 2.5), z = z0 + this.rng.float(-2.5, 2.5);
+      d.position.set(x, this.heightAt(x, z) - 0.05, z);
+      d.rotation.set(this.rng.float(-0.2, 0.2), this.rng.float(0, 6.28), 0);
+      d.scale.set(1, this.rng.float(0.8, 2.2), 1);
+      d.updateMatrix(); grass.setMatrixAt(i, d.matrix);
+      grass.setColorAt(i, c.setHSL(0.25 + this.rng.float(-0.06, 0.04), 0.65, this.rng.float(0.45, 0.62)));
+    }
+    grass.frustumCulled = false;
+    this.scene.add(grass);
+    // актинии: ножка и венчик щупалец
+    const an = [];
+    const base = new THREE.CylinderGeometry(0.16, 0.24, 0.35, 10); base.translate(0, 0.17, 0); an.push(base);
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2 + (i % 2) * 0.1;
+      const t = new THREE.ConeGeometry(0.03, 0.75 + (i % 3) * 0.15, 4);
+      t.translate(0, 0.3, 0); t.rotateZ(0.6); t.rotateY(a); t.translate(Math.cos(a) * 0.18, 0.38, -Math.sin(a) * 0.18);
+      an.push(t);
+    }
+    const aN = Math.round(140 * k + 30);
+    const anem = new THREE.InstancedMesh(mergeGeos(an), new THREE.MeshStandardMaterial({ roughness: 0.5, emissive: new THREE.Color('#200818'), emissiveIntensity: 0.5 }), aN);
+    const apal = ['#ff6aa0', '#ffa04a', '#c86aff', '#5ae0c8', '#ff4a5a'];
+    for (let i = 0; i < aN; i++) {
+      const [x, z] = inShallows();
+      d.position.set(x, this.heightAt(x, z) - 0.05, z); d.rotation.set(0, this.rng.float(0, 6.28), 0); d.scale.setScalar(this.rng.float(0.8, 2));
+      d.updateMatrix(); anem.setMatrixAt(i, d.matrix); anem.setColorAt(i, c.set(apal[i % apal.length]));
+    }
+    anem.frustumCulled = false;
+    this.scene.add(anem);
+    // морские звёзды
+    const star = new THREE.Shape();
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2, r = i % 2 ? 0.16 : 0.5; star[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); }
+    const sg = new THREE.ExtrudeGeometry(star, { depth: 0.06, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.05, bevelSegments: 2 });
+    sg.rotateX(-Math.PI / 2);
+    const sN = Math.round(90 * k + 20);
+    const stars = new THREE.InstancedMesh(sg, new THREE.MeshStandardMaterial({ roughness: 0.7 }), sN);
+    const spal = ['#ff7a3a', '#ff4a5a', '#ffc04a', '#a04aff'];
+    for (let i = 0; i < sN; i++) {
+      const [x, z] = inShallows();
+      d.position.set(x, this.heightAt(x, z) + 0.02, z); d.rotation.set(0, this.rng.float(0, 6.28), 0); d.scale.setScalar(this.rng.float(0.7, 1.4));
+      d.updateMatrix(); stars.setMatrixAt(i, d.matrix); stars.setColorAt(i, c.set(spal[i % spal.length]));
+    }
+    stars.frustumCulled = false;
+    this.scene.add(stars);
+    // кусты кораллов на мелководье, чтобы с самого начала было красиво
+    this.reefPatch = true;
   }
 
   // коралловый риф: ветвистые, мозговые и веерные кораллы
@@ -228,8 +359,10 @@ export class SeaWorld {
     const place = (im, count, scale, inside = 1) => {
       const d = new THREE.Object3D(), c = new THREE.Color();
       for (let i = 0; i < count; i++) {
-        const a = this.rng.float(0, Math.PI * 2), r = Math.sqrt(this.rng.float(0, 1)) * Z.r * inside;
-        const x = Z.x + Math.cos(a) * r, z = Z.z + Math.sin(a) * r;
+        // четверть кораллов — на мелководье, чтобы с первых секунд было ярко
+        const C = i < count * 0.25 ? SEA.zones.shallows : Z;
+        const a = this.rng.float(0, Math.PI * 2), r = Math.sqrt(this.rng.float(0, 1)) * C.r * inside * (C === Z ? 1 : 1.2);
+        const x = C.x + Math.cos(a) * r, z = C.z + Math.sin(a) * r;
         d.position.set(x, this.heightAt(x, z) - 0.2, z);
         d.rotation.set(this.rng.float(-0.2, 0.2), this.rng.float(0, 6.28), this.rng.float(-0.2, 0.2));
         d.scale.setScalar(this.rng.float(...scale));
@@ -352,8 +485,9 @@ export class SeaWorld {
     target.lerp(new THREE.Color('#06142a'), Math.min(0.8, depth));
     this.fogColor.lerp(target, Math.min(1, dt * 0.8));
     this.scene.fog.color.copy(this.fogColor);
-    this.scene.background.copy(this.fogColor);
-    const dens = zone === 'abyss' ? 0.022 : zone === 'kelp' ? 0.016 : 0.011;
+    this.domeU.uHorizon.value.copy(this.fogColor);
+    this.dome.position.copy(focus);
+    const dens = zone === 'abyss' ? 0.02 : zone === 'kelp' ? 0.013 : 0.0085;
     this.scene.fog.density += (dens - this.scene.fog.density) * Math.min(1, dt);
     this.zone = zone;
   }

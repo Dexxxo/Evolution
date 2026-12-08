@@ -22,7 +22,7 @@ import { Episode3, seaForm } from './story/episode3.js';
 import { Minimap, HOUSE_COLORS } from './ui/minimap.js';
 import { SeaGame } from './sea/seaGame.js';
 import { LEGACY } from './sea/legacy.js';
-import { FORMS } from './sea/fishBody.js';
+import { FishBody } from './sea/fishBody.js';
 import { DEV_R } from './creatures/devourer.js';
 import { HOUSE_KEYS, HOUSE_TITLE, HOUSE_NAMES, relWord } from './world/houses.js';
 import { Cutscenes } from './story/cutscenes.js';
@@ -39,7 +39,7 @@ function setLoad(p, note) { $('loadFill').style.width = Math.round(p * 100) + '%
 
 async function boot() {
   setLoad(0.1, 'Мир пробуждается…');
-  const [mutationsData, creaturesData, lines, traitsData, k00, lines2, lines3] = await Promise.all(['data/mutations.json', 'data/creatures.json', 'data/lines/ep01.json', 'data/traits.json', 'data/cutscenes/k00.json', 'data/lines/ep02.json', 'data/lines/ep03.json'].map((u) => fetch(u).then((r) => r.json())));
+  const [mutationsData, creaturesData, lines, traitsData, k00, lines2, lines3, seaMutData] = await Promise.all(['data/mutations.json', 'data/creatures.json', 'data/lines/ep01.json', 'data/traits.json', 'data/cutscenes/k00.json', 'data/lines/ep02.json', 'data/lines/ep03.json', 'data/sea_mutations.json'].map((u) => fetch(u).then((r) => r.json())));
   const book = new MutationBook(mutationsData);
 
   const qualityName = store.get('quality', pickDefaultQuality());
@@ -92,7 +92,7 @@ async function boot() {
   const shadow = new Prologue(k00, renderer, audio);
   const cutscenes = new Cutscenes({ scene, camera, player, cradle, effects, audio, cine, renderer });
   const ep2 = new Episode2({ scene, eco: ecosystem, effects, food, cradle, hud, audio, bubbles, lines: lines2, rng, hooks: { scaleFound: () => playScaleVision(), climax: () => playEnding2() } });
-  const sea = new SeaGame({ renderer, camera, input, hud, audio, quality: QUALITY[qualityName] });
+  const sea = new SeaGame({ renderer, camera, input, hud, audio, quality: QUALITY[qualityName], hooks: { offerMutation: () => offerSeaMutation() } });
   const minimap = new Minimap($('minimap'), $('threatArrow'), $('dangerVignette'));
   const ep3 = new Episode3({ scene, eco: ecosystem, effects, cradle, hud, audio, bubbles, lines: lines3, rng, camera, houses: ep2.houses, hooks: { climax: () => playEnding3() } });
   const seen = new Set(store.get('seen', []));
@@ -612,6 +612,32 @@ async function boot() {
     setTimeout(() => hud.showHint(`Ты — ${(L.seaForm || 'рыба').toLowerCase()}. Ешь светящийся планктон и мелкую рыбу. В открытой воде охотятся Тени — прячься в рифе или в водорослях`, 8), 4200);
     saveGame();
   }
+  // мутации моря: выбор 1 из 3, на карточках — сама рыба с новым органом
+  function offerSeaMutation() {
+    const L = player.lineage, owned = L.seaMuts || [];
+    const pool = seaMutData.list.filter((m) => owned.filter((x) => x === m.id).length < (m.max || 1));
+    if (!pool.length) return;
+    rng.shuffle(pool);
+    const opts = pool.slice(0, 3);
+    S.choosing = true;
+    hud.hideHint();
+    audio.dnaFull();
+    setTimeout(() => {
+      cards.open(opts, [], (m) => {
+        S.choosing = false;
+        sea.applyMutation(m.id);
+        audio.mutate();
+        hud.toast(m.name, 2.6);
+        setTimeout(saveGame, 100);
+      }, (m) => {
+        const f = new FishBody(L.seaKey, { features: [...L.mutations, ...owned, m.id] });
+        f.setScale(0.8);
+        f.object.position.y = 0.1;
+        return { object: f.object, update: (dt) => f.update(dt, 0.6, 0), dispose: () => f.dispose() };
+      });
+    }, 450);
+  }
+
   // «Наследие Колыбели»: во что превратились мутации клетки
   function showLegacy(L) {
     L.era2.legacySeen = true;
@@ -660,6 +686,7 @@ async function boot() {
     if (sea.p.dead && !S.seaDying) { S.seaDying = true; hud.toast(sea.p.deathCause === 'age' ? 'Жизнь прожита' : 'Гибель', 2.5); setTimeout(() => { S.seaDying = false; seaDeath(); }, 2500); }
     hud.update(sea.p, dt, []);
     minimap.update(dt, sea.minimap());
+    cards.update(dt);
     render();
   }
 

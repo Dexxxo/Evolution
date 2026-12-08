@@ -12,13 +12,13 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color('#0e4c6a');
 scene.fog = new THREE.FogExp2('#0e4c6a', 0.02);
 const cam = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 200);
-cam.position.set(0, 3.2, 12); cam.lookAt(0, 0, 0);
+cam.position.set(0, 1.5, 9); cam.lookAt(0, 0, 0);
 scene.add(new THREE.HemisphereLight('#bfefff', '#1a3a40', 1.6));
 const sun = new THREE.DirectionalLight('#fff4dc', 2.4); sun.position.set(3, 10, 6); scene.add(sun);
 const env = new THREE.PMREMGenerator(r.gl); scene.environment = env.fromScene(new (await import('../vendor/three.js')).Scene()).texture;
 r.setup(scene, cam);
 const fish = Object.keys(FORMS).map((k, i) => {
-  const f = new FishBody(k);
+  const f = new FishBody(k, { features: ['jaw', 'flagellum', 'spikes', 'glow'] });
   f.object.position.set((i % 3 - 1) * 4.2, i < 3 ? 1.4 : -1.6, 0);
   f.object.rotation.y = Math.PI / 2 + 0.35;
   scene.add(f.object);
