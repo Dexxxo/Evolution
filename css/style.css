@@ -399,3 +399,15 @@ body:not(.touch) .skills { transform: scale(0.78); transform-origin: right botto
 
 #quickPanel .quick-form { display: flex; gap: 8px; align-items: center; justify-content: center; color: var(--ink); font-size: 14px; margin-bottom: 8px; }
 #quickPanel select { background: rgba(4,22,26,0.9); color: var(--ink); border: 1px solid rgba(127,247,255,0.35); border-radius: 8px; padding: 6px 8px; font-size: 14px; }
+
+/* наследие Колыбели */
+#legacyPanel { z-index: 25; }
+#legacyPanel .panel { max-height: 92vh; overflow-y: auto; }
+.legacy-list { display: grid; gap: 6px; margin: 10px 0 14px; text-align: left; }
+.legacy-form { color: var(--gold); margin: 0 0 6px; text-align: center; }
+.legacy-row { display: grid; grid-template-columns: minmax(90px, 1fr) 20px 2fr; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px; background: rgba(127,247,255,0.06); }
+.lg-from { color: var(--ink-dim); font-size: 14px; }
+.lg-arrow { color: var(--gold); text-align: center; }
+.lg-to b { display: block; color: var(--ink); font-weight: 600; font-size: 15px; }
+.lg-to i { display: block; color: #9fe8c8; font-style: normal; font-size: 13px; }
+@media (max-height: 520px) { .legacy-row { padding: 4px 8px; } .lg-to b { font-size: 14px; } }

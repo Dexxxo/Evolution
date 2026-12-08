@@ -128,6 +128,9 @@ function finGeometry(shape, place, L) {
 export class FishBody {
   constructor(formKey = 'hunter', opts = {}) {
     const o = { ...FORMS[formKey] || FORMS.hunter, ...opts };
+    // наследие клетки: мутации рода становятся органами рыбы
+    this.feat = new Set(opts.features || []);
+    if (this.feat.has('dense')) o.R *= 1.08;
     this.form = formKey;
     this.o = o;
     this.object = new THREE.Group();
@@ -150,6 +153,7 @@ export class FishBody {
     this.buildFins();
     this.buildHead();
     this.buildExtras();
+    this.buildLegacy();
     this.root.traverse((m) => { if (m.isMesh) { m.castShadow = false; m.frustumCulled = false; } });
   }
 
@@ -165,7 +169,7 @@ export class FishBody {
     // хвост
     const tz = -L / 2 + 0.02;
     const ts = new THREE.Shape();
-    const H = R * (o.eel ? 1.4 : o.tail === 'fork' ? 2.4 : 1.6);
+    const H = R * (o.eel ? 1.4 : o.tail === 'fork' ? 2.4 : 1.6) * (this.feat.has('flagellum') ? 1.22 : 1);
     if (o.tail === 'fork') { ts.moveTo(0, 0); ts.quadraticCurveTo(-H * 0.5, H * 0.6, -H * 0.95, H * 1.05); ts.quadraticCurveTo(-H * 0.55, H * 0.15, -H * 0.5, 0); ts.quadraticCurveTo(-H * 0.55, -H * 0.15, -H * 0.95, -H * 1.05); ts.quadraticCurveTo(-H * 0.5, -H * 0.6, 0, 0); }
     else if (o.tail === 'round') { ts.moveTo(0, 0); ts.quadraticCurveTo(-H * 0.3, H * 0.75, -H * 0.85, H * 0.55); ts.quadraticCurveTo(-H * 1.1, 0, -H * 0.85, -H * 0.55); ts.quadraticCurveTo(-H * 0.3, -H * 0.75, 0, 0); }
     else if (o.tail === 'square') { ts.moveTo(0, 0); ts.lineTo(-H * 0.6, H * 0.8); ts.quadraticCurveTo(-H * 0.75, 0, -H * 0.6, -H * 0.8); ts.lineTo(0, 0); }
@@ -200,7 +204,7 @@ export class FishBody {
     if (!o.eel || this.form === 'cold') {
       for (const s of [-1, 1]) {
         const ps = new THREE.Shape();
-        const pl = R * (this.form === 'hunter' ? 1.5 : 1.2);
+        const pl = R * (this.form === 'hunter' ? 1.5 : 1.2) * (this.feat.has('cilia') ? 1.45 : 1);
         ps.moveTo(0, 0); ps.quadraticCurveTo(-pl * 0.4, pl * 0.5, -pl, pl * 0.15); ps.quadraticCurveTo(-pl * 0.6, -pl * 0.15, 0, 0);
         const anchor = this.surf(0.28, s > 0 ? -0.45 : Math.PI + 0.45, 0.95);
         add(finGeometry(ps, (g) => { g.rotateY(-Math.PI / 2); g.rotateZ(s * 0.9); g.translate(anchor.x, anchor.y, anchor.z); }, L));
@@ -219,7 +223,7 @@ export class FishBody {
   buildHead() {
     const o = this.o;
     const eyeT = o.eel ? 0.035 : 0.12;
-    const er = Math.max(0.045, o.R * (this.form === 'flock' ? 0.36 : this.form === 'light' ? 0.18 : 0.24));
+    const er = Math.max(0.045, o.R * (this.form === 'flock' ? 0.36 : this.form === 'light' ? 0.18 : 0.24)) * (this.feat.has('eyespot') ? 1.4 : 1);
     const white = new THREE.MeshPhysicalMaterial({ color: '#f4f0e0', roughness: 0.1, clearcoat: 1 });
     const pupil = new THREE.MeshPhysicalMaterial({ color: '#050608', roughness: 0.05, clearcoat: 1 });
     const iris = new THREE.MeshStandardMaterial({ color: this.form === 'light' ? '#ff5aa0' : '#e8b040', roughness: 0.3 });
@@ -236,7 +240,7 @@ export class FishBody {
       this.eyes.push(e);
     }
     // зубы хищника и удильщика
-    if (this.form === 'hunter' || this.form === 'light') {
+    if (this.form === 'hunter' || this.form === 'light' || this.feat.has('jaw')) {
       const tooth = new THREE.MeshStandardMaterial({ color: '#f6f2e6', roughness: 0.3 });
       const n = this.form === 'light' ? 9 : 7;
       for (let i = 0; i < n; i++) {
@@ -308,6 +312,47 @@ export class FishBody {
         c.rotateX(Math.PI / 2);
         this.root.add(c);
       }
+    }
+  }
+
+  // органы из мутаций клетки
+  buildLegacy() {
+    const o = this.o, f = this.feat;
+    const add = (geo, mat, p, look) => { const m = new THREE.Mesh(geo, mat); m.position.copy(p); if (look) { m.lookAt(look); m.rotateX(Math.PI / 2); } this.root.add(m); return m; };
+    if (f.has('spikes') && o.dorsal !== 'spiky') {
+      const mat = new THREE.MeshStandardMaterial({ color: '#e8d0a0', roughness: 0.4 });
+      for (let i = 0; i < 6; i++) {
+        const t = 0.22 + i * 0.08, p = this.surf(t, Math.PI / 2, 0.95);
+        add(new THREE.ConeGeometry(o.R * 0.07, o.R * 0.75, 5), mat, p, p.clone().add(new THREE.Vector3(0, 1, -0.35)));
+      }
+    }
+    if (f.has('sharp_jaw')) {
+      const mat = new THREE.MeshStandardMaterial({ color: '#fffaf0', roughness: 0.25 });
+      for (const s of [-1, 1]) {
+        const p = new THREE.Vector3(s * o.R * 0.28 * o.w, -o.R * 0.05, o.L / 2 - 0.05);
+        const c = add(new THREE.ConeGeometry(o.R * 0.07, o.R * 0.55, 6), mat, p);
+        c.rotation.x = Math.PI * 0.92;
+      }
+    }
+    const dots = (color, n, a0, k = 1.0, size = 0.025) => {
+      const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2) });
+      for (let i = 0; i < n; i++) for (const s of [-1, 1]) add(new THREE.SphereGeometry(size * (o.R / 0.36), 8, 6), mat, this.surf(0.2 + i * (0.6 / n), s > 0 ? a0 : Math.PI - a0, k));
+    };
+    if (f.has('glow') && this.form !== 'light') { dots('#9ff6ff', 8, -0.5); this.u.uGlow.value = Math.max(this.u.uGlow.value, 0.3); }
+    if (f.has('chloroplasts')) {
+      const mat = new THREE.MeshStandardMaterial({ color: '#4ac85a', roughness: 0.6, emissive: new THREE.Color('#1a6a2a'), emissiveIntensity: 0.4 });
+      for (let i = 0; i < 9; i++) { const p = this.surf(0.2 + (i % 5) * 0.12, Math.PI / 2 + (i % 3 - 1) * 0.55, 0.96); const m = add(new THREE.SphereGeometry(o.R * 0.11, 10, 6), mat, p); m.scale.y = 0.35; }
+    }
+    if (f.has('acid')) dots('#e8ff4a', 5, 0.15, 0.98, 0.03);
+    if (f.has('slime')) { this.bodyMat.clearcoat = 1; this.bodyMat.clearcoatRoughness = 0.05; this.bodyMat.iridescence = 1; }
+    if (f.has('sucker') && this.form !== 'parasite') {
+      const d = new THREE.Mesh(new THREE.TorusGeometry(o.R * 0.35, o.R * 0.08, 8, 20), new THREE.MeshPhysicalMaterial({ color: '#c86a7a', roughness: 0.4 }));
+      d.position.set(0, -o.R * 0.35, o.L / 2 - 0.1); d.rotation.x = Math.PI / 2.4;
+      this.root.add(d);
+    }
+    if (f.has('cold') && this.form !== 'cold') {
+      const frill = new THREE.MeshPhysicalMaterial({ color: '#bff6ff', roughness: 0.2, transparent: true, opacity: 0.7, clearcoat: 1 });
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; const p = this.surf(0.1, a, 1); add(new THREE.ConeGeometry(0.03, o.R * 0.9, 4), frill, p, p.clone().add(new THREE.Vector3(Math.cos(a), Math.sin(a), -0.8))); }
     }
   }
 

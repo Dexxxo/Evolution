@@ -21,6 +21,8 @@ import { Episode2 } from './story/episode2.js';
 import { Episode3, seaForm } from './story/episode3.js';
 import { Minimap, HOUSE_COLORS } from './ui/minimap.js';
 import { SeaGame } from './sea/seaGame.js';
+import { LEGACY } from './sea/legacy.js';
+import { FORMS } from './sea/fishBody.js';
 import { DEV_R } from './creatures/devourer.js';
 import { HOUSE_KEYS, HOUSE_TITLE, HOUSE_NAMES, relWord } from './world/houses.js';
 import { Cutscenes } from './story/cutscenes.js';
@@ -606,9 +608,36 @@ async function boot() {
     $('btnHouses').classList.add('hidden');
     $('genLabel').textContent = `Поколение ${L.generation} · ${L.seaForm || 'Род'}`;
     setTimeout(() => hud.toast('Эпоха II · Безбрежье', 3.5), 600);
+    if (!L.era2.legacySeen) setTimeout(() => showLegacy(L), 1800);
     setTimeout(() => hud.showHint(`Ты — ${(L.seaForm || 'рыба').toLowerCase()}. Ешь светящийся планктон и мелкую рыбу. В открытой воде охотятся Тени — прячься в рифе или в водорослях`, 8), 4200);
     saveGame();
   }
+  // «Наследие Колыбели»: во что превратились мутации клетки
+  function showLegacy(L) {
+    L.era2.legacySeen = true;
+    const list = $('legacyList');
+    list.innerHTML = '';
+    const ids = [...new Set(L.mutations)].filter((id) => LEGACY[id]);
+    const head = document.createElement('p');
+    head.className = 'legacy-form';
+    head.textContent = `Форма рода: ${L.seaForm}. Она выросла из склонностей твоих клеток.`;
+    list.appendChild(head);
+    for (const id of ids) {
+      const row = document.createElement('div');
+      row.className = 'legacy-row';
+      const n = L.mutations.filter((m) => m === id).length;
+      row.innerHTML = '<span class="lg-from"></span><span class="lg-arrow">→</span><span class="lg-to"><b></b><i></i></span>';
+      row.querySelector('.lg-from').textContent = (book.byId[id]?.name || id) + (n > 1 ? ` ×${n}` : '');
+      row.querySelector('b').textContent = LEGACY[id].organ;
+      row.querySelector('i').textContent = LEGACY[id].effect;
+      list.appendChild(row);
+    }
+    if (!ids.length) { const p = document.createElement('p'); p.textContent = 'У рода не было мутаций — тело простое, но всё впереди.'; list.appendChild(p); }
+    S.choosing = true;
+    $('legacyPanel').classList.remove('hidden');
+  }
+  $('btnLegacyGo').addEventListener('click', () => { audio.click(); $('legacyPanel').classList.add('hidden'); S.choosing = false; saveGame(); });
+
   function seaDeath() {
     // временно, до шага 3 (Чертог эпохи II): новое поколение — малёк на мелководье
     S.dying = 0;
@@ -625,7 +654,7 @@ async function boot() {
   function seaTick(dt, wdt) {
     if (S.mode === 'fadeIn') { S.fadeT += dt; renderer.fade = Math.max(0, 1 - S.fadeT / 1.6); if (S.fadeT > 1.6) S.mode = 'play'; }
     const move = input.update(camera.cam, sea.p.pos);
-    const actions = { attack: input.consume('attack') || input.attackHeld, dash: input.consume('dash') };
+    const actions = { attack: input.consume('attack'), held: input.attackHeld, dash: input.consume('dash') };
     input.consume('divide'); input.consume('sucker');
     if (wdt > 0) sea.update(wdt, move, actions);
     if (sea.p.dead && !S.seaDying) { S.seaDying = true; hud.toast(sea.p.deathCause === 'age' ? 'Жизнь прожита' : 'Гибель', 2.5); setTimeout(() => { S.seaDying = false; seaDeath(); }, 2500); }
