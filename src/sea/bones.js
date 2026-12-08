@@ -96,6 +96,9 @@ export function buildTharax(rng) {
   const root = new THREE.Group();
   const parts = [];
   const add = (x) => (Array.isArray(x) ? parts.push(...x) : parts.push(x));
+  // твёрдые шары по костям: по ним рыбы не проплывают насквозь
+  const solids = [];
+  const solidCurve = (pts, r0, r1) => { const c = new THREE.CatmullRomCurve3(pts), n = Math.max(2, Math.ceil(c.getLength() / 1.6)); for (let i = 0; i <= n; i++) { const q = c.getPointAt(i / n), r = r0 + (r1 - r0) * (i / n); solids.push({ x: q.x, y: q.y, z: q.z, r: Math.max(0.5, r + 0.25) }); } };
 
   // хребет: от затылка к хвосту
   const spine = new THREE.CatmullRomCurve3([
@@ -116,6 +119,7 @@ export function buildTharax(rng) {
     body.rotateZ(Math.PI / 2);
     body.computeVertexNormals();
     add(orient(body, p, T));
+    if (i % 2 === 0) solids.push({ x: p.x, y: p.y, z: p.z, r: 1.35 * s + 0.3 });
     // остистый отросток (наклонён к хвосту) и поперечные
     const spH = (t < 0.65 ? 4.2 - Math.abs(t - 0.3) * 4 : 1.2) * s + 0.4;
     const sp = new THREE.ConeGeometry(0.42 * s, spH, 6);
@@ -146,13 +150,17 @@ export function buildTharax(rng) {
         p.clone().add(side.clone().multiplyScalar(14.5)).addScaledVector(UP, h * 0.7).addScaledVector(back, 2),
         p.clone().add(side.clone().multiplyScalar(17.5)).addScaledVector(UP, h * 0.15 - 1).addScaledVector(back, 2.2),
       ];
-      add(taperTube(broken ? pts.slice(0, 3 + (rng.chance(0.5) ? 1 : 0)) : pts, 0.78 - i * 0.02, broken ? 0.38 : 0.2, 30, 9));
+      const used = broken ? pts.slice(0, 3 + (rng.chance(0.5) ? 1 : 0)) : pts;
+      add(taperTube(used, 0.78 - i * 0.02, broken ? 0.38 : 0.2, 30, 9));
+      solidCurve(used, 0.78 - i * 0.02, broken ? 0.38 : 0.2);
     }
   }
   // упавшие рёбра у хвоста
   for (let i = 0; i < 3; i++) {
     const x = 20 + i * 9, z = 8 + i * 4;
-    add(taperTube([new THREE.Vector3(x, 0.2, z), new THREE.Vector3(x + 4, 1.4, z + 4), new THREE.Vector3(x + 9, 0.8, z + 6), new THREE.Vector3(x + 12, 0.1, z + 5)], 0.6, 0.22, 20, 8));
+    const fp = [new THREE.Vector3(x, 0.2, z), new THREE.Vector3(x + 4, 1.4, z + 4), new THREE.Vector3(x + 9, 0.8, z + 6), new THREE.Vector3(x + 12, 0.1, z + 5)];
+    add(taperTube(fp, 0.6, 0.22, 20, 8));
+    solidCurve(fp, 0.6, 0.22);
   }
 
   // ---------- череп ----------
@@ -171,6 +179,9 @@ export function buildTharax(rng) {
     cran.translate(H.x, H.y, H.z);
   }
   add(cran);
+  // череп и морда
+  for (const [dx, r] of [[0, 4.6], [3.2, 4], [-3.2, 4.2]]) solids.push({ x: H.x + dx, y: H.y, z: H.z, r });
+  for (const [dx, r] of [[-8, 3], [-11.5, 2.4], [-15, 1.8]]) solids.push({ x: H.x + dx, y: H.y - 1.2, z: H.z, r });
   // морда: сужается вперёд, сплюснута
   const snout = new THREE.CylinderGeometry(1.5, 3.6, 13, 18, 6);
   {
@@ -233,6 +244,7 @@ export function buildTharax(rng) {
     root.add(ember);
   }
   root.userData.eyes = glowM;
+  root.userData.solids = solids;
 
   // колонии полипов и трубчатых червей на верхних гранях костей
   const polypGeo = new THREE.IcosahedronGeometry(0.32, 1); polypGeo.scale(1, 0.6, 1);

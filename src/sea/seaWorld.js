@@ -44,6 +44,7 @@ export class SeaWorld {
     sun.position.set(30, 80, 20);
     this.scene.add(hemi, sun);
     this.hemi = hemi; this.sun = sun;
+    this.solids = []; // твёрдое: кораллы, камни, кости — их надо оплывать
     this.buildDome();
     this.buildFloor();
     this.buildSurface();
@@ -357,7 +358,8 @@ export class SeaWorld {
     const Z = SEA.zones.reef;
     const k = this.q.fronds;
     const pal = ['#ff6a7a', '#ff9a4a', '#ffd24a', '#b46aff', '#4ad0c0', '#ff5ab0', '#f0f0e0'];
-    const place = (im, count, scale, inside = 1) => {
+    // shape — форма для столкновений: [радиус, высота] на единицу масштаба
+    const place = (im, count, scale, inside = 1, shape) => {
       const d = new THREE.Object3D(), c = new THREE.Color();
       for (let i = 0; i < count; i++) {
         // четверть кораллов — на мелководье, чтобы с первых секунд было ярко
@@ -370,6 +372,7 @@ export class SeaWorld {
         d.updateMatrix();
         im.setMatrixAt(i, d.matrix);
         im.setColorAt(i, c.set(pal[this.rng.int(0, pal.length - 1)]));
+        if (shape) { const s = d.scale.x; this.solids.push({ x, z, r: shape[0] * s, y0: d.position.y, y1: d.position.y + shape[1] * s }); }
       }
       im.frustumCulled = false;
       this.scene.add(im);
@@ -392,13 +395,13 @@ export class SeaWorld {
       const tip = new THREE.SphereGeometry(0.075, 6, 4); tip.translate(x * 1.4, 2.8, z * 1.4 + 0.2); branch.push(tip);
     }
     const bg = mergeGeos(branch);
-    place(new THREE.InstancedMesh(bg, new THREE.MeshStandardMaterial({ roughness: 0.6 }), Math.round(160 * k + 40)), Math.round(160 * k + 40), [0.8, 2.2]);
+    place(new THREE.InstancedMesh(bg, new THREE.MeshStandardMaterial({ roughness: 0.6 }), Math.round(160 * k + 40)), Math.round(160 * k + 40), [0.8, 2.2], 1, [0.45, 2.6]);
     // мозговые
     const brain = new THREE.IcosahedronGeometry(1, 3);
     const bp = brain.attributes.position;
     for (let i = 0; i < bp.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(bp, i); const f = 1 + Math.sin(v.x * 9 + Math.sin(v.z * 7) * 2) * 0.06; v.multiplyScalar(f); v.y = Math.max(-0.2, v.y) * 0.75; bp.setXYZ(i, v.x, v.y, v.z); }
     brain.computeVertexNormals();
-    place(new THREE.InstancedMesh(brain, new THREE.MeshStandardMaterial({ roughness: 0.75 }), Math.round(90 * k + 30)), Math.round(90 * k + 30), [0.8, 2.6]);
+    place(new THREE.InstancedMesh(brain, new THREE.MeshStandardMaterial({ roughness: 0.75 }), Math.round(90 * k + 30)), Math.round(90 * k + 30), [0.8, 2.6], 1, [0.95, 0.5]);
     // веера
     const fan = new THREE.CircleGeometry(1.4, 24, 0, Math.PI);
     const fm = new THREE.MeshStandardMaterial({ roughness: 0.6, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
@@ -407,7 +410,7 @@ export class SeaWorld {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vP;')
         .replace('#include <color_fragment>', '#include <color_fragment>\n float net = max(smoothstep(0.85, 1.0, sin(atan(vP.y, vP.x) * 40.0)), smoothstep(0.85, 1.0, sin(length(vP) * 30.0))); diffuseColor.rgb *= 0.55 + net * 0.7;');
     };
-    place(new THREE.InstancedMesh(fan, fm, Math.round(70 * k + 20)), Math.round(70 * k + 20), [1, 2.5]);
+    place(new THREE.InstancedMesh(fan, fm, Math.round(70 * k + 20)), Math.round(70 * k + 20), [1, 2.5], 1, [0.35, 1.6]);
   }
 
   // Риф Костей: скелет Тхаракса (src/sea/bones.js)
@@ -418,6 +421,9 @@ export class SeaWorld {
     m.rotation.y = 0.6;
     this.scene.add(m);
     this.bones = m;
+    m.updateMatrixWorld(true);
+    const v = new THREE.Vector3();
+    for (const s of m.userData.solids || []) { v.set(s.x, s.y, s.z); m.localToWorld(v); this.solids.push({ x: v.x, z: v.z, r: s.r, y0: v.y, y1: v.y }); }
     // глаза черепа медленно тлеют
     const eyes = m.userData.eyes, base = eyes.color.clone();
     this.ticks.push({ uTime: { set value(t) { eyes.color.copy(base).multiplyScalar(0.7 + 0.3 * Math.sin(t * 0.8)); } } });
@@ -438,6 +444,8 @@ export class SeaWorld {
       d.rotation.set(0, this.rng.float(0, 6.28), 0);
       d.scale.set(this.rng.float(1.5, 6), this.rng.float(1, 5), this.rng.float(1.5, 6));
       d.updateMatrix(); im.setMatrixAt(i, d.matrix);
+      const rr = (d.scale.x + d.scale.z) * 0.5 * 0.95;
+      this.solids.push({ x, z, r: rr, y0: d.position.y + d.scale.y * 0.7 - rr, y1: d.position.y + d.scale.y * 0.7 - rr, round: true });
     }
     im.frustumCulled = false;
     this.scene.add(im);

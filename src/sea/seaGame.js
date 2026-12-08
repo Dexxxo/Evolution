@@ -12,6 +12,7 @@ import { Shadows } from './predators.js';
 import { Fauna } from './fauna.js';
 import { TargetUi } from './targetUi.js';
 import { Clarity } from './clarity.js';
+import { SeaPhysics } from './physics.js';
 
 // размер Домов в море (их эволюция идёт своим темпом)
 const HOUSE_SIZE = { tzarra: 5, silve: 3, garr: 3, ardan: 2, morg: 3 };
@@ -67,6 +68,7 @@ export class SeaGame {
       this.fauna = new Fauna(this);
       this.tui = new TargetUi(this);
       this.clarity = new Clarity(this, this.bestiary || []);
+      this.physics = new SeaPhysics(this);
     }
     this.predators.build();
     this.brood.reset(heir);
@@ -316,6 +318,9 @@ export class SeaGame {
     this.fauna.update(dt);
     if (actions.divide) this.brood.lay();
     this.brood.update(dt);
+    // столкновения: мягкие расталкиваются, твёрдое оплываем
+    this.physics.update(dt);
+    this.fish.object.position.copy(p.pos);
     W.update(dt, p.pos);
     this.effects.update(dt);
     // камера
