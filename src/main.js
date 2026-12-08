@@ -39,7 +39,7 @@ function setLoad(p, note) { $('loadFill').style.width = Math.round(p * 100) + '%
 
 async function boot() {
   setLoad(0.1, 'Мир пробуждается…');
-  const [mutationsData, creaturesData, lines, traitsData, k00, lines2, lines3, seaMutData] = await Promise.all(['data/mutations.json', 'data/creatures.json', 'data/lines/ep01.json', 'data/traits.json', 'data/cutscenes/k00.json', 'data/lines/ep02.json', 'data/lines/ep03.json', 'data/sea_mutations.json'].map((u) => fetch(u).then((r) => r.json())));
+  const [mutationsData, creaturesData, lines, traitsData, k00, lines2, lines3, seaMutData, lines4] = await Promise.all(['data/mutations.json', 'data/creatures.json', 'data/lines/ep01.json', 'data/traits.json', 'data/cutscenes/k00.json', 'data/lines/ep02.json', 'data/lines/ep03.json', 'data/sea_mutations.json', 'data/lines/ep04.json'].map((u) => fetch(u).then((r) => r.json())));
   const book = new MutationBook(mutationsData);
 
   const qualityName = store.get('quality', pickDefaultQuality());
@@ -92,7 +92,7 @@ async function boot() {
   const shadow = new Prologue(k00, renderer, audio);
   const cutscenes = new Cutscenes({ scene, camera, player, cradle, effects, audio, cine, renderer });
   const ep2 = new Episode2({ scene, eco: ecosystem, effects, food, cradle, hud, audio, bubbles, lines: lines2, rng, hooks: { scaleFound: () => playScaleVision(), climax: () => playEnding2() } });
-  const sea = new SeaGame({ renderer, camera, input, hud, audio, quality: QUALITY[qualityName], hooks: { offerMutation: () => offerSeaMutation() } });
+  const sea = new SeaGame({ renderer, camera, input, hud, audio, quality: QUALITY[qualityName], broodLines: lines4.brood, hooks: { offerMutation: () => offerSeaMutation() } });
   const minimap = new Minimap($('minimap'), $('threatArrow'), $('dangerVignette'));
   const ep3 = new Episode3({ scene, eco: ecosystem, effects, cradle, hud, audio, bubbles, lines: lines3, rng, camera, houses: ep2.houses, hooks: { climax: () => playEnding3() } });
   const seen = new Set(store.get('seen', []));
@@ -664,26 +664,103 @@ async function boot() {
   }
   $('btnLegacyGo').addEventListener('click', () => { audio.click(); $('legacyPanel').classList.add('hidden'); S.choosing = false; saveGame(); });
 
-  function seaDeath() {
-    // временно, до шага 3 (Чертог эпохи II): новое поколение — малёк на мелководье
+  // Чертог эпохи II: сводка жизни рыбы и выбор малька-наследника
+  async function seaDeath() {
     S.dying = 0;
-    const L = player.lineage;
-    L.generation++;
-    fadeTo(1, 1).then(() => {
-      sea.start(L, L.seaKey);
-      $('genLabel').textContent = `Поколение ${L.generation} · ${L.seaForm || 'Род'}`;
-      hud.toast(`Поколение ${L.generation}`, 3);
-      fadeTo(0, 1.2);
-      saveGame();
+    const L = player.lineage, e = L.era2, p = sea.p, H = lines4.hall;
+    const heirs = rng.shuffle(sea.brood.survivors()).slice(0, 4);
+    const firstHall = !e.hallSeen;
+    e.hallSeen = true;
+    const stage = { young: 'юной', prime: 'взрослой', old: 'старой' }[p.ageStage()];
+    const by = p.lastHitBy;
+    const cause = p.deathCause === 'age' ? 'Прожила жизнь до конца'
+      : p.deathCause === 'hunger' ? 'Погибла от голода'
+      : by === 'abyss' ? 'Её раздавила бездна' : by ? `Погибла ${stage}: ${by === 'Тень' ? 'Тень' : by === 'Свора' ? 'свора' : by === 'Медуза' ? 'ожог медузы' : by}` : 'Погибла';
+    const fryN = heirs.length;
+    const line = p.deathCause === 'age' ? H.age : p.deathCause === 'hunger' ? H.hunger
+      : by === 'Тень' ? H.shadow : by === 'Свора' ? H.pack : by === 'Медуза' ? H.jelly : by === 'abyss' ? H.abyss
+      : !fryN ? H.noFry : fryN > 2 ? H.manyFry : fryN === 1 ? H.oneFry : rng.pick(H.generic);
+    await fadeTo(1, 0.9);
+    renderer.view(hall.scene, hall.camera);
+    hall.prepareEnv(renderer.gl);
+    hall.enter();
+    S.mode = 'hall';
+    hud.show(false);
+    audio.hallMusic(true);
+    $('hallPage').classList.remove('hidden');
+    $('heirPage').classList.add('hidden');
+    $('btnTurn').classList.add('hidden');
+    ['sumL1', 'sumL2', 'sumL3'].forEach((id) => $(id).classList.remove('on'));
+    $('sumTitle').textContent = `Поколение ${L.generation} · ${L.seaForm || 'Рыба'}`;
+    $('sumL1').textContent = cause + '.';
+    $('sumL2').textContent = `Съедено: ${sea.stats.eaten}. Размер: ${['', 'малёк', 'подросток', 'взрослая'][p.size]}.`;
+    $('sumL3').textContent = sea.stats.clutches ? `Кладок икры: ${sea.stats.clutches}. Выжило мальков: ${fryN}.` : 'Икры не оставила.';
+    hallUi.classList.add('hidden');
+    await fadeTo(0, 1.4);
+    if (firstHall) for (const l of H.first) await sline(l, 2600);
+    hallUi.classList.remove('hidden');
+    for (const id of ['sumL1', 'sumL2', 'sumL3']) { await wait(800); $(id).classList.add('on'); audio.tone(660, 0.3, 'sine', 0.03, 1.1); }
+    await wait(700);
+    sline(line);
+    await wait(900);
+    $('btnTurn').classList.remove('hidden');
+    await new Promise((res) => { $('btnTurn').onclick = res; });
+    audio.click();
+    $('sline').classList.remove('on');
+    // выбор малька
+    $('hallPage').classList.add('hidden');
+    $('heirPage').classList.remove('hidden');
+    if (firstHall) sline(H.firstTurn);
+    $('heirQ').textContent = fryN ? 'В ком вернёшься?' : 'Мальков не осталось. Род продолжит дальняя родня с отмели.';
+    $('btnNextLife').classList.toggle('hidden', fryN > 0);
+    $('btnNextLife').textContent = 'Вернуться родственницей';
+    const list = $('heirList');
+    list.innerHTML = '';
+    list.classList.toggle('many', heirs.length > 2);
+    const picked = await new Promise((res) => {
+      for (const h of heirs) {
+        const b = document.createElement('button');
+        b.className = 'heir' + (h.trait?.fx.golden ? ' gold' : '');
+        b.innerHTML = '<span class="hc"></span><h3></h3><p></p><small></small>';
+        b.querySelector('h3').textContent = h.egg ? 'Икринка' : 'Малёк';
+        b.querySelector('p').textContent = h.trait ? h.trait.name : 'Без особых черт';
+        b.querySelector('small').textContent = h.trait ? h.trait.desc : '';
+        b.addEventListener('click', () => res(h));
+        list.appendChild(b);
+      }
+      $('btnNextLife').onclick = () => res(null);
+      cards.showModels([...list.querySelectorAll('.heir .hc')].map((el, i) => ({ el, make: () => {
+        const gold = heirs[i].trait?.fx.golden ? { top: '#a8782a', belly: '#fff0c0', stripe: '#ffe08a', fin: '#e8b850' } : {};
+        const f = new FishBody(L.seaKey, { features: [...L.mutations, ...(L.seaMuts || [])], ...gold });
+        f.setScale(1.05);
+        return { object: f.object, update: (dt) => f.update(dt, 0.6, 0), dispose: () => f.dispose() };
+      } })));
     });
+    cards.hideModels();
+    list.classList.remove('many');
+    audio.click();
+    $('sline').classList.remove('on');
+    hallUi.classList.add('hidden');
+    await fadeTo(1, 1.0);
+    audio.hallMusic(false);
+    L.generation++;
+    e.trait = picked?.trait?.id || null;
+    // наследница начинает там, где вылупилась; родственница — на отмели
+    sea.start(L, L.seaKey, picked ? picked.pos : null);
+    S.mode = 'play';
+    hud.show(true);
+    $('genLabel').textContent = `Поколение ${L.generation} · ${L.seaForm || 'Род'}`;
+    hud.toast(picked?.trait ? `Поколение ${L.generation} · ${picked.trait.name}` : `Поколение ${L.generation}`, 3);
+    await fadeTo(0, 1.2);
+    saveGame();
   }
   function seaTick(dt, wdt) {
     if (S.mode === 'fadeIn') { S.fadeT += dt; renderer.fade = Math.max(0, 1 - S.fadeT / 1.6); if (S.fadeT > 1.6) S.mode = 'play'; }
     const move = input.update(camera.cam, sea.p.pos);
-    const actions = { attack: input.consume('attack'), held: input.attackHeld, dash: input.consume('dash') };
-    input.consume('divide'); input.consume('sucker');
+    const actions = { attack: input.consume('attack'), held: input.attackHeld, dash: input.consume('dash'), divide: input.consume('divide') };
+    input.consume('sucker');
     if (wdt > 0) sea.update(wdt, move, actions);
-    if (sea.p.dead && !S.seaDying) { S.seaDying = true; hud.toast(sea.p.deathCause === 'age' ? 'Жизнь прожита' : 'Гибель', 2.5); setTimeout(() => { S.seaDying = false; seaDeath(); }, 2500); }
+    if (sea.p.dead && !S.seaDying) { S.seaDying = true; hud.toast(sea.p.deathCause === 'age' ? 'Жизнь прожита' : 'Гибель', 2.5); setTimeout(() => { seaDeath().finally(() => { S.seaDying = false; }); }, 2500); }
     hud.update(sea.p, dt, []);
     minimap.update(dt, sea.minimap());
     cards.update(dt);

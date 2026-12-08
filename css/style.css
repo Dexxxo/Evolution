@@ -411,3 +411,9 @@ body:not(.touch) .skills { transform: scale(0.78); transform-origin: right botto
 .lg-to b { display: block; color: var(--ink); font-weight: 600; font-size: 15px; }
 .lg-to i { display: block; color: #9fe8c8; font-style: normal; font-size: 13px; }
 @media (max-height: 520px) { .legacy-row { padding: 4px 8px; } .lg-to b { font-size: 14px; } }
+
+/* много наследниц (мальки моря): карточки помельче, все в один ряд */
+.heirs.many .heir { flex: 1 1 118px; max-width: 160px; padding: 8px 6px; gap: 3px; }
+.heirs.many .heir h3 { font-size: 17px; }
+.heirs.many .heir small { font-size: 11px; line-height: 1.25; }
+.heirs-page:has(.heirs.many) { max-width: min(84vw, 760px); }

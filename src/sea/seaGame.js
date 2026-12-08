@@ -5,6 +5,7 @@ import { Effects } from '../world/effects.js';
 import { Rng } from '../core/random.js';
 import { legacyStats } from './legacy.js';
 import { SeaLife } from './seaLife.js';
+import { Brood, traitById } from './brood.js';
 
 // Эпоха II, шаг 1: игрок-рыба в открытом море. Движение как в MOBA, атака-укус, рывок,
 // еда (планктон и косяки мелкой рыбы), рост, хищные Тени. Состояние рода — в lineage.era2.
@@ -41,7 +42,7 @@ export class SeaGame {
     this.rng = new Rng(901);
   }
 
-  start(lineage, formKey) {
+  start(lineage, formKey, at) {
     this.lineage = lineage;
     this.form = formKey;
     if (!this.world) {
@@ -52,13 +53,17 @@ export class SeaGame {
       this.buildShadows();
       this.life = new SeaLife(this);
       this.packs = this.life.packs;
+      this.brood = new Brood(this, this.broodLines);
     }
+    this.brood.reset();
+    this.stats = { eaten: 0, clutches: 0 };
     if (this.fish) { this.world.scene.remove(this.fish.object); this.fish.dispose(); }
     lineage.seaMuts ||= [];
     this.computeStats();
     this.buildFish();
     const e = (lineage.era2 ||= { gen: 1, eaten: 0, bonus: 0 });
     this.p = this.makePlayer(e);
+    if (at) { this.p.pos.set(at.x, this.world.heightAt(at.x, at.z) + 3, at.z); }
     this.renderer.view(this.world.scene, this.camera.cam);
     this.camera.snap(this.p.pos);
     this.active = true;
@@ -82,12 +87,17 @@ export class SeaGame {
     L.gills = n('gills') > 0;
     L.whip = n('whip') > 0;
     L.sight *= n('lateral') ? 2 : 1;
+    // черта наследницы
+    const fx = traitById(this.lineage.era2?.trait)?.fx || {};
+    L.speed *= fx.speed || 1; L.shell += fx.shell || 0; L.bite += fx.bite || 0;
+    L.life *= fx.life || 1; L.hunger *= fx.hunger || 1; L.sight *= fx.sight || 1; L.reserve = fx.reserve || 1;
     this.L = L;
   }
 
   buildFish() {
     if (this.fish) { this.world.scene.remove(this.fish.object); this.fish.dispose(); }
-    this.fish = new FishBody(this.form, { features: [...this.lineage.mutations, ...(this.lineage.seaMuts || [])] });
+    const gold = traitById(this.lineage.era2?.trait)?.fx.golden ? { top: '#a8782a', belly: '#fff0c0', stripe: '#ffe08a', fin: '#e8b850' } : {};
+    this.fish = new FishBody(this.form, { features: [...this.lineage.mutations, ...(this.lineage.seaMuts || [])], ...gold });
     this.world.scene.add(this.fish.object);
   }
 
@@ -245,6 +255,8 @@ export class SeaGame {
     this.updateSchools(dt);
     this.updateShadows(dt);
     this.life.update(dt);
+    if (actions.divide) this.brood.lay();
+    this.brood.update(dt);
     W.update(dt, p.pos);
     this.effects.update(dt);
     // камера
@@ -280,6 +292,12 @@ export class SeaGame {
     p.dna += food.dna;
     p.growth += food.grow;
     e.eaten++;
+    this.stats.eaten++;
+    // Запас для икры копится у взрослой рыбы
+    if (p.size >= 2 && p.satiety > 40 && p.reserve < p.divideCost) {
+      p.reserve = Math.min(p.divideCost, p.reserve + food.grow * 1.6 * (this.L.reserve || 1));
+      if (p.reserve >= p.divideCost && !e.saidReserve) { e.saidReserve = true; this.hud.showHint(this.broodLines.reserveFull, 8); }
+    }
     if (p.size < 3 && p.growth >= (p.size === 1 ? 50 : 140)) {
       p.size++;
       p.shellMax = Math.round(p.shellMax * 1.25); p.shell = Math.min(p.shellMax, p.shell + 12);
@@ -483,7 +501,7 @@ export class SeaGame {
     const dots = this.shadows.filter((s) => s.pos.distanceTo(p.pos) < see).map((s) => ({ x: s.pos.x, z: s.pos.z, c: '#ff3a2a', r: 2.2, scale: 1.4, pulse: s.chasing, label: 'Тень' }));
     for (const s of this.schools) dots.push({ x: s.c.x, z: s.c.z, c: '#e8f2ff', r: 1.6, scale: 1 });
     dots.push(...this.life.dots(see));
-    return { R: SEA.radius, zones, player: p.pos, heading: p.heading, dots, marks: [], threat: this.threat };
+    return { R: SEA.radius, zones, player: p.pos, heading: p.heading, dots, marks: this.brood.marks(), threat: this.threat };
   }
 
   stop() { this.active = false; }

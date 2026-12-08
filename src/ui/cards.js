@@ -38,6 +38,8 @@ export class MutationCards {
     this.clearBodies();
     this.targets = items.map((it) => it.el);
     items.forEach((it, i) => {
+      // своя модель (рыба-малёк) или клетка рода
+      if (it.make) { const b = it.make(i); this.scene.add(b.object); this.bodies.push(b); return; }
       const body = new CellBody(PALETTES.player, 2.1 + i * 1.7);
       body.setMutations(it.mutations);
       if (it.golden) body.mu.uRim.value.set('#ffe3a0');

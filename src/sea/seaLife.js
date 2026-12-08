@@ -256,8 +256,16 @@ export class SeaLife {
       const dP = Math.hypot(pk.c.x - p.pos.x, pk.c.z - p.pos.z);
       const fromHome = Math.hypot(pk.c.x - pk.home.x, pk.c.z - pk.home.z);
       // выбор поведения
-      if (pk.flee > 0) pk.mode = 'flee';
-      else if (pk.mode === 'hunt') {
+      if (pk.flee > 0) { pk.mode = 'flee'; pk.raid = null; }
+      else if (pk.mode === 'raid') {
+        // набег на кладку: родитель рядом — бой или бегство
+        if (!pk.raid || alive.length < 2 || p.dead) { pk.mode = 'roam'; pk.raid = null; }
+        else if (dP < 16) {
+          pk.raid = null;
+          if (p.size >= 3 && pk.angry <= 0) { pk.flee = 5; pk.mode = 'flee'; }
+          else { pk.mode = 'hunt'; pk.angry = 10; pk.dartCd = 1.2; }
+        }
+      } else if (pk.mode === 'hunt') {
         if (p.dead || zoneP === 'shallows' || alive.length < 2 || fromHome > 95 || dP > 34 || (p.size >= 3 && pk.angry <= 0)) {
           pk.mode = 'roam'; pk.rest = 8;
           if (alive.length < 2 && !p.dead) { pk.flee = 6; pk.mode = 'flee'; }
@@ -325,6 +333,12 @@ export class SeaLife {
         if (m.state === 'back' && m.st <= 0) m.state = 'form';
         if (m.state === 'hold') { target = p.pos; sp = 1.5; } else { target = slot; sp = m.state === 'back' ? 9.5 : 8.6; }
       }
+    } else if (pk.mode === 'raid') {
+      const a = (k / n) * Math.PI * 2 + g.world.time * 0.6;
+      const rc = pk.raid.pos;
+      target = new THREE.Vector3(rc.x + Math.cos(a) * 1.6, 0, rc.z + Math.sin(a) * 1.6);
+      sp = 6.5; ty = floor + 1.4; m.state = 'form';
+      if (Math.hypot(rc.x - m.pos.x, rc.z - m.pos.z) < 3) m.f.state.bite = Math.max(m.f.state.bite, 0.5 + 0.5 * Math.sin(g.world.time * 9 + k));
     } else if (pk.mode === 'flee') {
       const away = new THREE.Vector3(m.pos.x - p.pos.x, 0, m.pos.z - p.pos.z).normalize().multiplyScalar(12);
       target = m.pos.clone().add(away); sp = 9.5; ty = floor + 3.5; m.state = 'form';
