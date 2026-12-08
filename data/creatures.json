@@ -70,11 +70,11 @@
         1.05
       ],
       "hp": 30,
-      "speed": 3.6,
+      "speed": 3.9,
       "behavior": "hunter",
-      "bite": 8,
+      "bite": 9,
       "lunge": 5,
-      "sight": 10,
+      "sight": 14,
       "needs": [
         "sharp_jaw",
         "size2"
@@ -84,8 +84,8 @@
         5
       ],
       "zones": {
-        "meadow": 1,
-        "edge": 5
+        "meadow": 2,
+        "edge": 6
       }
     },
     "inker": {
@@ -112,8 +112,8 @@
         3
       ],
       "zones": {
-        "meadow": 4,
-        "edge": 2
+        "meadow": 5,
+        "edge": 3
       }
     }
   },

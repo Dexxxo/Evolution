@@ -381,3 +381,18 @@ body:not(.touch) .skills { transform: scale(0.78); transform-origin: right botto
   .skills { transform: scale(0.86); transform-origin: right bottom; }
   .joy-base { width: 118px; height: 118px; bottom: calc(20px + var(--safe-b)); left: calc(26px + var(--safe-l, 0px)); }
 }
+
+/* ---------- мини-карта и опасность ---------- */
+.minimap { position: absolute; top: calc(58px + var(--safe-t, 0px)); right: calc(12px + var(--safe-r)); width: 124px; height: 124px; border-radius: 50%;
+  pointer-events: auto; cursor: pointer; box-shadow: 0 4px 18px rgba(0,0,0,0.55); transition: width .25s, height .25s; z-index: 7; }
+.minimap canvas { width: 100%; height: 100%; display: block; border-radius: 50%; }
+.minimap.big { width: min(300px, 62vh); height: min(300px, 62vh); }
+@media (max-height: 520px) { .minimap { width: 100px; height: 100px; top: calc(50px + var(--safe-t, 0px)); } }
+.threat-arrow { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; opacity: 0; transition: opacity .2s; z-index: 7; }
+.threat-arrow::before { content: ''; position: absolute; left: -16px; top: -22px; border-left: 16px solid transparent; border-right: 16px solid transparent;
+  border-bottom: 30px solid #ff4a3a; filter: drop-shadow(0 0 8px rgba(255,60,40,0.9)); animation: threatPulse .6s ease-in-out infinite alternate; }
+.threat-arrow.boss::before { border-bottom-color: #b070ff; filter: drop-shadow(0 0 12px rgba(160,90,255,1)); left: -22px; border-left-width: 22px; border-right-width: 22px; border-bottom-width: 40px; top: -30px; }
+.threat-arrow.on { opacity: 1; }
+@keyframes threatPulse { from { transform: scale(0.85); } to { transform: scale(1.1); } }
+.danger-vignette { position: absolute; inset: 0; pointer-events: none; opacity: 0; z-index: 4;
+  background: radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(200,20,20,0.45) 100%); }

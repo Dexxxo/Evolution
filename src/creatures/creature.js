@@ -155,6 +155,7 @@ Creature.prototype.behaviors = {
       target = best;
     }
     this.chasing = target && target !== p ? target : null;
+    this.huntingPlayer = target === p;
     if (this.state === 'retreat') {
       this.flee(target ? target.pos : p.pos, this.speed * 0.7, dt);
       if (this.cd <= 0.3) this.state = 'idle';

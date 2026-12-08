@@ -19,6 +19,8 @@ import { LifeLog, buildSummary, strannikLine } from './dynasty/chronicle.js';
 import { Prologue } from './story/prologue.js';
 import { Episode2 } from './story/episode2.js';
 import { Episode3, seaForm } from './story/episode3.js';
+import { Minimap, HOUSE_COLORS } from './ui/minimap.js';
+import { DEV_R } from './creatures/devourer.js';
 import { HOUSE_KEYS, HOUSE_TITLE, HOUSE_NAMES, relWord } from './world/houses.js';
 import { Cutscenes } from './story/cutscenes.js';
 import { Cine } from './ui/cine.js';
@@ -87,6 +89,7 @@ async function boot() {
   const shadow = new Prologue(k00, renderer, audio);
   const cutscenes = new Cutscenes({ scene, camera, player, cradle, effects, audio, cine, renderer });
   const ep2 = new Episode2({ scene, eco: ecosystem, effects, food, cradle, hud, audio, bubbles, lines: lines2, rng, hooks: { scaleFound: () => playScaleVision(), climax: () => playEnding2() } });
+  const minimap = new Minimap($('minimap'), $('threatArrow'), $('dangerVignette'));
   const ep3 = new Episode3({ scene, eco: ecosystem, effects, cradle, hud, audio, bubbles, lines: lines3, rng, camera, houses: ep2.houses, hooks: { climax: () => playEnding3() } });
   const seen = new Set(store.get('seen', []));
   const markSeen = (id) => { seen.add(id); store.set('seen', [...seen]); };
@@ -196,6 +199,47 @@ async function boot() {
   }
   $('btnGod').addEventListener('click', () => { audio.click(); player.god = !player.god; $('btnGod').textContent = 'Бессмертие: ' + (player.god ? 'вкл' : 'выкл'); });
   $('btnSpeed').addEventListener('click', () => { audio.click(); sim.scale = sim.scale > 1 ? 1 : 3; $('btnSpeed').textContent = 'Скорость: ×' + sim.scale; });
+
+  // ---------- мини-карта ----------
+  const MM_ZONES = [
+    { r: 140, c: '#0c2b3c' },
+    { r: 90, c: '#11454c' },
+    { r: 35, c: '#4a5a2e' },
+    { rect: [-60, -140, 60, -105], c: '#2c1150' },
+  ];
+  let lastThreat = false;
+  function updateMinimap(dt) {
+    const dots = [], marks = [];
+    for (const b of cradle.blight || []) marks.push({ type: 'blob', x: b.x, z: b.z, r: b.r, c: '#5a2a8a' });
+    let threat = null, td = Infinity;
+    for (const c of ecosystem.creatures) {
+      if (!c.alive) continue;
+      const d = Math.hypot(c.pos.x - player.pos.x, c.pos.z - player.pos.z);
+      if (c.frozen) { dots.push({ x: c.pos.x, z: c.pos.z, c: '#8a5ad0', r: 0.6 }); continue; }
+      if (c.founder) { const k = c.key; dots.push({ x: c.pos.x, z: c.pos.z, c: HOUSE_COLORS[k] || '#fff', r: 1.2, scale: 2.2, ring: true, label: c.name }); continue; }
+      if (c.kin) { dots.push({ x: c.pos.x, z: c.pos.z, c: '#7ff7ff', r: 0.8, scale: 1.8, ring: true }); continue; }
+      if (c.house) { dots.push({ x: c.pos.x, z: c.pos.z, c: HOUSE_COLORS[c.house], r: 0.7 }); continue; }
+      if (c.def.behavior === 'hunter' && d < 70) {
+        dots.push({ x: c.pos.x, z: c.pos.z, c: '#ff3a2a', r: 0.9, scale: 1.8, pulse: c.huntingPlayer });
+        if (c.huntingPlayer && d < td) { td = d; threat = { x: c.pos.x, z: c.pos.z, dist: d, level: 0.45 }; }
+      }
+    }
+    const st2 = player.lineage.ep2, st3 = player.lineage.ep3;
+    if (ep2.active && !player.lineage.scale && ep2.scale && (st2?.said?.tzScale || st2?.said?.scale)) marks.push({ type: 'star', x: -42, z: -126, c: '#ffd27a' });
+    if (ep2.active && st2?.called && !st2.done) marks.push({ type: 'goal', x: 0, z: -118, c: '#ffd27a' });
+    if (ep3.active && !st3?.done) {
+      if (ep3.dev?.body.object.visible) {
+        const dv = ep3.dev;
+        dots.push({ x: dv.pos.x, z: dv.pos.z, c: '#b070ff', r: DEV_R, scale: 1.8, pulse: true, label: 'Пожиратель' });
+        const d = Math.hypot(dv.pos.x - player.pos.x, dv.pos.z - player.pos.z);
+        threat = { x: dv.pos.x, z: dv.pos.z, dist: d, level: Math.max(0.15, 1 - d / 70) * 0.8, boss: true, near: 16 };
+      } else marks.push({ type: 'lair', x: 0, z: -122 });
+      if (st3?.called && !ep3.fight) marks.push({ type: 'goal', x: 0, z: -110, c: '#ff8a6a' });
+    }
+    if (threat && !lastThreat) audio.tone(98, 0.6, 'sawtooth', 0.04, 0.8);
+    lastThreat = !!threat;
+    minimap.update(dt, { R: 140, zones: MM_ZONES, player: player.pos, heading: player.heading, dots, marks, threat });
+  }
 
   async function playIntro() {
     $('title').classList.add('hidden');
@@ -945,6 +989,7 @@ async function boot() {
         ecosystem.update(wdt, player);
         ep2.update(wdt, player, zone);
         ep3.update(wdt, player);
+        updateMinimap(dt);
         ep2.calmRift = !!ep3.fight;
         director.update(wdt);
         food.update(wdt, { x: player.pos.x, z: player.pos.z, radius: player.radius, canEat: player.canEat, pull: true }, onEat);
