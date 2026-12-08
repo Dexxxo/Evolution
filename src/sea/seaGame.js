@@ -126,15 +126,16 @@ export class SeaGame {
   buildFood() {
     const n = 70, per = 10;
     this.plankton = [];
-    const geo = new THREE.IcosahedronGeometry(0.16, 1);
-    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#bfffd0').multiplyScalar(2.2) });
+    const geo = new THREE.IcosahedronGeometry(0.11, 1);
+    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#7dffa0').multiplyScalar(1.25) });
     this.planktonMesh = new THREE.InstancedMesh(geo, mat, n * per);
     this.planktonMesh.frustumCulled = false;
     for (let c = 0; c < n; c++) {
       const z = this.rng.chance(0.4) ? this.rng.float(60, 200) : this.rng.float(-140, 200);
       const x = this.rng.float(-190, 190);
-      const y = this.world.heightAt(x, z) + this.rng.float(2.5, 7);
-      for (let i = 0; i < per; i++) this.plankton.push({ c: new THREE.Vector3(x, y, z), off: new THREE.Vector3(this.rng.float(-2, 2), this.rng.float(-1, 1), this.rng.float(-2, 2)), alive: true, t: 0, ph: this.rng.float(0, 6) });
+      // планктон висит на той высоте, где плавает рыба — его всегда можно достать
+      const y = this.world.heightAt(x, z) + 4;
+      for (let i = 0; i < per; i++) this.plankton.push({ c: new THREE.Vector3(x, y, z), off: new THREE.Vector3(this.rng.float(-2, 2), this.rng.float(-0.6, 0.6), this.rng.float(-2, 2)), alive: true, t: 0, ph: this.rng.float(0, 6) });
     }
     this.world.scene.add(this.planktonMesh);
   }
@@ -352,7 +353,11 @@ export class SeaGame {
       d.scale.setScalar(f.alive ? 1 + Math.sin(t * 3 + f.ph) * 0.2 : 0.0001);
       d.updateMatrix();
       this.planktonMesh.setMatrixAt(i, d.matrix);
-      if (f.alive && !p.dead && Math.abs(d.position.x - p.pos.x) < 3 && Math.abs(d.position.z - p.pos.z) < 3 && d.position.distanceTo(p.pos) < p.radius + 0.9) {
+      if (f.alive && !p.dead && !this.saidPlankton && Math.abs(d.position.x - p.pos.x) < 14 && Math.abs(d.position.z - p.pos.z) < 14) {
+        this.saidPlankton = true;
+        this.hud.showHint('Зелёные огоньки — планктон. Проплыви прямо сквозь облачко, чтобы съесть. Мелкую рыбу кусай кнопкой атаки', 7);
+      }
+      if (f.alive && !p.dead && Math.abs(d.position.x - p.pos.x) < 3 && Math.abs(d.position.z - p.pos.z) < 3 && Math.hypot(d.position.x - p.pos.x, d.position.z - p.pos.z) < p.radius + 1.1 && Math.abs(d.position.y - p.pos.y) < 4) {
         f.alive = false; f.t = 25;
         this.eat({ sat: 3, dna: 1.6, grow: 1.6 });
         this.effects.burst(d.position, '#bfffd0', 4, 1.5, 0.25);

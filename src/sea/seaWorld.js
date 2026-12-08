@@ -377,14 +377,19 @@ export class SeaWorld {
     const branch = [];
     const cyl = (x0, y0, z0, x1, y1, z1, r) => {
       const v0 = new THREE.Vector3(x0, y0, z0), v1 = new THREE.Vector3(x1, y1, z1);
-      const g = new THREE.CylinderGeometry(r * 0.7, r, v0.distanceTo(v1), 6, 1);
+      const g = new THREE.CylinderGeometry(r * 0.7, r, v0.distanceTo(v1), 10, 1);
       g.translate(0, v0.distanceTo(v1) / 2, 0);
       g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), v1.clone().sub(v0).normalize()));
       g.translate(x0, y0, z0);
       branch.push(g);
     };
     cyl(0, 0, 0, 0, 1.2, 0, 0.18);
-    for (let i = 0; i < 5; i++) { const a = i * 1.26; const x = Math.cos(a) * 0.7, z = Math.sin(a) * 0.7; cyl(0, 0.9, 0, x, 2.0, z, 0.12); cyl(x, 2.0, z, x * 1.4, 2.8, z * 1.4 + 0.2, 0.08); }
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.26; const x = Math.cos(a) * 0.7, z = Math.sin(a) * 0.7;
+      cyl(0, 0.9, 0, x, 2.0, z, 0.12); cyl(x, 2.0, z, x * 1.4, 2.8, z * 1.4 + 0.2, 0.08);
+      // скруглённые кончики веток
+      const tip = new THREE.SphereGeometry(0.075, 10, 8); tip.translate(x * 1.4, 2.8, z * 1.4 + 0.2); branch.push(tip);
+    }
     const bg = mergeGeos(branch);
     place(new THREE.InstancedMesh(bg, new THREE.MeshStandardMaterial({ roughness: 0.6 }), Math.round(160 * k + 40)), Math.round(160 * k + 40), [0.8, 2.2]);
     // мозговые

@@ -14,7 +14,7 @@ export const FORMS = {
 };
 
 const WAVE_PARS = /* glsl */ `
-uniform float uTime, uAmp, uFreq, uL, uEel, uTurn, uBite;
+uniform float uTime, uAmp, uFreq, uL, uEel, uTurn, uBite, uMouthY, uHingeZ, uJawT, uJawW;
 attribute float aT;
 varying float vT;
 varying vec3 vLocal;
@@ -28,13 +28,18 @@ const WAVE = /* glsl */ `
   transformed.x += sin(ph) * uAmp * env * uL;
   // изгиб при повороте
   transformed.x += uTurn * aT * aT * uL * 0.35;
-  // бросок при укусе: голова вперёд
-  transformed.z += uBite * (1.0 - aT) * 0.18 * uL;
+  // укус: нижняя челюсть опускается на шарнире у уголков рта, голова чуть подаётся вперёд
+  float jawZone = (1.0 - smoothstep(uJawT * 0.9, uJawT * 1.6, aT)) * smoothstep(uMouthY + uJawW, uMouthY - uJawW, position.y);
+  float ja = uBite * 0.95 * jawZone;
+  float dy = transformed.y - uMouthY, dz = transformed.z - uHingeZ;
+  transformed.y = uMouthY + dy * cos(ja) - dz * sin(ja);
+  transformed.z = uHingeZ + dy * sin(ja) + dz * cos(ja);
+  transformed.z += uBite * (1.0 - aT) * 0.04 * uL;
 `;
 
 function makeMaterial(opts, uniforms, kind) {
   const m = kind === 'fin'
-    ? new THREE.MeshPhysicalMaterial({ color: opts.fin, roughness: 0.4, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false, sheen: 0.6, sheenColor: new THREE.Color(opts.stripe) })
+    ? new THREE.MeshPhysicalMaterial({ color: opts.fin, roughness: 0.45, transparent: true, opacity: 0.93, side: THREE.DoubleSide, sheen: 0.4, sheenColor: new THREE.Color(opts.stripe) })
     : new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.42, metalness: 0.1, clearcoat: 0.35, clearcoatRoughness: 0.45, iridescence: 0.4, iridescenceIOR: 1.4, sheen: 0.4, sheenColor: new THREE.Color(opts.stripe) });
   m.userData.u = uniforms;
   m.onBeforeCompile = (sh) => {
@@ -143,7 +148,7 @@ export class FishBody {
     this.object.add(this.root);
     this.u = {
       uTime: { value: 0 }, uAmp: { value: o.amp }, uFreq: { value: o.freq }, uL: { value: o.L }, uEel: { value: o.eel ? 1 : 0 },
-      uTurn: { value: 0 }, uBite: { value: 0 },
+      uTurn: { value: 0 }, uBite: { value: 0 }, uMouthY: { value: 0 }, uHingeZ: { value: 0 }, uJawT: { value: 0.1 }, uJawW: { value: 0.02 },
       uTop: { value: new THREE.Color(o.top) }, uBelly: { value: new THREE.Color(o.belly) }, uStripe: { value: new THREE.Color(o.stripe) },
       uR: { value: o.R }, uPattern: { value: formKey === 'flock' || formKey === 'vital' ? 1 : 0.5 }, uGlow: { value: formKey === 'light' ? 0.6 : 0.05 }, uHurt: { value: 0 },
     };
@@ -153,12 +158,14 @@ export class FishBody {
     this.prof = bodyGeo.userData.prof;
     this.bodyMat = makeMaterial(o, this.u, 'body');
     const body = new THREE.Mesh(bodyGeo, this.bodyMat);
+    this.bodyMesh = body;
     this.root.add(body);
     this.finMat = makeMaterial(o, this.u, 'fin');
     this.buildFins();
     this.buildHead();
     this.buildExtras();
     this.buildLegacy();
+    this.bakeParts();
     this.root.traverse((m) => { if (m.isMesh) { m.castShadow = false; m.frustumCulled = false; } });
   }
 
@@ -172,7 +179,7 @@ export class FishBody {
     const o = this.o, L = o.L, R = o.R;
     const add = (g) => this.root.add(new THREE.Mesh(g, this.finMat));
     // хвост
-    const tz = -L / 2 + 0.02;
+    const tz = -L / 2 + R * 0.3;
     const ts = new THREE.Shape();
     const H = R * (o.eel ? 1.4 : o.tail === 'fork' ? 2.4 : 1.6) * (this.feat.has('flagellum') ? 1.22 : 1);
     if (o.tail === 'fork') { ts.moveTo(0, 0); ts.quadraticCurveTo(-H * 0.5, H * 0.6, -H * 0.95, H * 1.05); ts.quadraticCurveTo(-H * 0.55, H * 0.15, -H * 0.5, 0); ts.quadraticCurveTo(-H * 0.55, -H * 0.15, -H * 0.95, -H * 1.05); ts.quadraticCurveTo(-H * 0.5, -H * 0.6, 0, 0); }
@@ -188,9 +195,9 @@ export class FishBody {
       // ленточные плавники сверху и снизу, от затылка до хвоста
       for (const sgn of [1, -1]) {
         const rs = new THREE.Shape();
-        const t0 = sgn > 0 ? 0.1 : 0.45;
+        const t0 = sgn > 0 ? 0.1 : 0.6;
         rs.moveTo(0, sgn * this.prof(t0) * o.h * 0.8);
-        for (let i = 0; i <= n; i++) { const t = t0 + (i / n) * (0.99 - t0); rs.lineTo(-(t - t0) * L, sgn * (this.prof(t) * o.h * 0.8 + R * 0.28 * Math.sin(Math.PI * Math.min(1, (t - t0) / 0.12)))); }
+        for (let i = 0; i <= n; i++) { const t = t0 + (i / n) * (0.99 - t0); rs.lineTo(-(t - t0) * L, sgn * (this.prof(t) * o.h * 0.8 + R * (sgn > 0 ? 0.26 : 0.16) * Math.sin(Math.PI * Math.min(1, (t - t0) / 0.12)))); }
         for (let i = n; i >= 0; i--) { const t = t0 + (i / n) * (0.99 - t0); rs.lineTo(-(t - t0) * L, sgn * this.prof(t) * o.h * 0.6); }
         add(finGeometry(rs, (g) => { g.rotateY(-Math.PI / 2); g.translate(0, 0, L * (0.5 - t0)); }, L));
       }
@@ -253,7 +260,14 @@ export class FishBody {
     const big = this.form === 'light';
     const toothy = this.form === 'hunter' || big || this.feat.has('jaw') || this.feat.has('teeth') || this.feat.has('sharp_jaw');
     const yM = -R * (big ? 0.12 : 0.18) * o.h;
-    const tc = o.eel ? 0.05 : big ? 0.2 : 0.13;
+    const tc = o.eel ? 0.06 : big ? 0.22 : 0.16;
+    // шарнир челюсти и тёмная глотка, которая видна, когда пасть открыта
+    this.u.uMouthY.value = yM; this.u.uHingeZ.value = o.L * (0.5 - tc); this.u.uJawT.value = tc; this.u.uJawW.value = R * 0.05;
+    const throat = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), new THREE.MeshBasicMaterial({ color: '#6a1020' }));
+    throat.scale.set(this.prof(tc * 0.6) * o.w * 0.8, R * 0.35, o.L * tc * 0.55);
+    throat.position.set(0, yM, o.L * (0.5 - tc * 0.5));
+    this.throat = throat;
+    this.root.add(throat);
     const corner = (s) => { const p = this.surf(tc, s > 0 ? -0.35 : Math.PI + 0.35, 1.0); p.y = yM; return p; };
     const front = new THREE.Vector3(0, yM, o.L / 2 - R * 0.05);
     const midL = this.surf(tc * 0.45, Math.PI + 0.6, 1.0); midL.y = yM;
@@ -344,6 +358,45 @@ export class FishBody {
     }
   }
 
+  // Все детали (глаза, зубы, иглы, пластины, огоньки, хлыст) запекаются в пространство рыбы
+  // и получают ту же волну, что и тело: при изгибе ничего не отрывается и не проваливается внутрь.
+  bakeParts() {
+    this.root.updateMatrixWorld(true);
+    const inv = this.root.matrixWorld.clone().invert();
+    const list = [];
+    this.root.traverse((o) => {
+      if (!o.isMesh || o === this.bodyMesh || o.material === this.finMat || o.material.isShaderMaterial) return;
+      let a = o; while (a) { if (a === this.lure) return; a = a.parent; }
+      list.push(o);
+    });
+    const cache = new Map();
+    const L = this.o.L;
+    for (const m of list) {
+      const g = m.geometry.clone();
+      g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+      const p = g.attributes.position, ts = new Float32Array(p.count);
+      for (let i = 0; i < p.count; i++) ts[i] = Math.min(1, Math.max(0, 0.5 - p.getZ(i) / L));
+      g.setAttribute('aT', new THREE.BufferAttribute(ts, 1));
+      if (!cache.has(m.material)) cache.set(m.material, this.waveMaterial(m.material));
+      const nm = new THREE.Mesh(g, cache.get(m.material));
+      nm.frustumCulled = false;
+      m.parent.remove(m);
+      this.root.add(nm);
+    }
+  }
+
+  waveMaterial(src) {
+    const m = src.clone();
+    const u = this.u;
+    m.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, u);
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\n' + WAVE_PARS)
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WAVE);
+    };
+    return m;
+  }
+
   // органы из мутаций клетки
   buildLegacy() {
     const o = this.o, f = this.feat;
@@ -404,7 +457,8 @@ export class FishBody {
       }
     }
     if (f.has('whip')) {
-      const tail = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, -o.L / 2), new THREE.Vector3(0.05, 0.02, -o.L / 2 - o.L * 0.3), new THREE.Vector3(-0.05, -0.02, -o.L / 2 - o.L * 0.6)]);
+      const wl = Math.min(o.L * 0.55, 1.3);
+      const tail = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, -o.L / 2 + 0.05), new THREE.Vector3(0.05, 0.03, -o.L / 2 - wl * 0.5), new THREE.Vector3(-0.04, -0.02, -o.L / 2 - wl)]);
       this.root.add(new THREE.Mesh(new THREE.TubeGeometry(tail, 20, 0.012, 5), new THREE.MeshStandardMaterial({ color: o.fin, roughness: 0.4 })));
     }
     if (f.has('regen')) { this.bodyMat.iridescence = 1; this.bodyMat.iridescenceIOR = 1.8; }
@@ -428,7 +482,7 @@ export class FishBody {
     this.u.uTime.value = this.time;
     this.u.uAmp.value = this.o.amp * (0.55 + Math.min(1.3, speed) * 0.6);
     this.u.uTurn.value += (Math.max(-1, Math.min(1, turn)) - this.u.uTurn.value) * Math.min(1, dt * 6);
-    this.state.bite = Math.max(0, this.state.bite - dt * 3);
+    this.state.bite = Math.max(0, this.state.bite - dt * 2.2);
     this.u.uBite.value = Math.sin(this.state.bite * Math.PI);
     this.state.hurt = Math.max(0, this.state.hurt - dt * 2.5);
     this.u.uHurt.value = this.state.hurt;
