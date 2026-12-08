@@ -81,12 +81,15 @@ export class Ecosystem {
 
   canPlayerBite(p, c) {
     if (c.kin || c.frozen) return false;
-    if (c.founder) return !!p.mod.bite;
-    if (!p.mod.bite && !p.mod.acid) return false;
+    return !!p.mod.bite;
+  }
+
+  // хватает ли сил прокусить: без нужной мутации или роста укус слабый (треть урона)
+  fullBite(p, c) {
     for (const need of c.def.needs || []) {
       if (need === 'size2') { if (p.size < 2) return false; continue; }
-      const any = need.split('|');
-      if (!any.some((id) => p.lineage.mutations.includes(id))) return false;
+      if (need === 'jaw') continue;
+      if (!need.split('|').some((id) => p.lineage.mutations.includes(id))) return false;
     }
     return true;
   }
@@ -224,7 +227,10 @@ export class Ecosystem {
     p.heading = Math.atan2(toC.x, toC.z);
     p.biteCd = 0.6;
     p.body.state.bite = 1;
-    const dmg = p.biteDamage();
+    const full = this.fullBite(p, c);
+    const dmg = p.biteDamage() * (full ? 1 : 0.35);
+    if (!full) this.emit('weakBite', c);
+    c.aggro = 8;
     this.emit('playerBite', c);
     this.effects.burst(c.pos, c.founder ? '#ffffff' : '#ffb0a0', 8, 2.5, 0.28);
     if (c.founder) { c.vel.addScaledVector(toC, 6); this.emit('bitFounder', c); }
@@ -239,7 +245,8 @@ export class Ecosystem {
       if (!c.alive || !this.canPlayerBite(p, c)) continue;
       const d = c.pos.distanceTo(p.pos) - c.radius - p.radius;
       if (d > range) continue;
-      const score = d + (c.house || c.founder ? 6 : 0);
+      const attacker = c.huntingPlayer || (c.chasing && c.chasing.kin);
+      const score = d + (c.house || c.founder ? 6 : 0) - (attacker ? 5 : 0);
       if (score < bs) { bs = score; best = c; }
     }
     return best;

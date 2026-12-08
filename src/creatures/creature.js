@@ -143,7 +143,16 @@ Creature.prototype.behaviors = {
     const sight = this.def.sight * (p.mod.glow ? 0.6 : 1) * (p.inLight ? 0.5 : 1);
     const pRadius = Math.hypot(p.pos.x, p.pos.z);
     let target = null;
-    if (!p.dead && toP < sight && p.size <= 2 && pRadius > 30) target = p;
+    // свет Источника обжигает: в золотое мелководье хищник не заходит, а выталкивается наружу
+    if (r < 38) {
+      this.huntingPlayer = false; this.chasing = null;
+      tmp.set(this.pos.x, 0, this.pos.z).normalize().multiplyScalar(48);
+      this.steer(tmp, this.speed * 1.2, dt, 4);
+      return;
+    }
+    this.aggro = Math.max(0, (this.aggro || 0) - dt);
+    // нападает на маленьких, а на взрослую — если та его укусила
+    if (!p.dead && pRadius > 35 && ((toP < sight && p.size <= 2) || (this.aggro > 0 && toP < sight * 1.5))) target = p;
     else {
       // охота на пузырников
       let best = null, bd = 9;
@@ -276,7 +285,12 @@ Creature.prototype.behaviors = {
     for (const c of ctx.prey) {
       if (c.alive && c.def.behavior === 'hunter' && c.pos.distanceTo(this.pos) < fearR) {
         this.danger = 1.5;
-        this.flee(c.pos, this.speed * (p.mod.kin ? 1.5 : 1.15), dt);
+        // бежит от хищника к матери — под её защиту
+        if (!p.dead) {
+          tmp.subVectors(this.pos, c.pos).setY(0).normalize().multiplyScalar(4);
+          tmp.add(this.pos).lerp(p.pos, 0.55);
+          this.steer(tmp, this.speed * (p.mod.kin ? 1.6 : 1.3), dt, 4);
+        } else this.flee(c.pos, this.speed * 1.2, dt);
         return;
       }
     }

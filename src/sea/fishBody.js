@@ -1,0 +1,333 @@
+import * as THREE from 'three';
+
+// Конструктор тела рыбы (эпоха II). Тело собирается из частей по форме рода:
+// туловище по профилю, плавники, глаза, пасть и особые части (фонарь, панцирь, присоска).
+// Голова смотрит в +Z. Волна плавания идёт от головы к хвосту прямо в шейдере.
+
+export const FORMS = {
+  hunter:   { L: 2.4, R: 0.36, h: 1.25, w: 0.8, p1: 0.75, p2: 0.7, top: '#24435e', belly: '#e8eef2', stripe: '#6fb6d8', fin: '#5f8fb0', tail: 'fork', dorsal: 'sharp', amp: 0.09, freq: 9, swimK: 1 },
+  light:    { L: 1.7, R: 0.5, h: 1.05, w: 0.95, p1: 0.45, p2: 0.55, top: '#3a1e3e', belly: '#8a5a70', stripe: '#ff9ad0', fin: '#6a3a6a', tail: 'round', dorsal: 'low', amp: 0.08, freq: 7, swimK: 0.8 },
+  vital:    { L: 2.0, R: 0.5, h: 1.35, w: 0.85, p1: 0.6, p2: 0.5, top: '#4a5a2a', belly: '#d8c890', stripe: '#c08a3a', fin: '#7a7a3a', tail: 'square', dorsal: 'spiky', amp: 0.06, freq: 6, swimK: 0.7 },
+  flock:    { L: 1.3, R: 0.22, h: 1.3, w: 0.7, p1: 0.7, p2: 0.75, top: '#2a5a8a', belly: '#f4f8ff', stripe: '#ffd86a', fin: '#9ac8e8', tail: 'fork', dorsal: 'sharp', amp: 0.11, freq: 12, swimK: 1.1 },
+  cold:     { L: 4.6, R: 0.17, h: 1.1, w: 0.9, p1: 1.0, p2: 0.35, top: '#1c5a66', belly: '#cfeef0', stripe: '#8af2ff', fin: '#5ad0e0', tail: 'ribbon', dorsal: 'ribbon', amp: 0.18, freq: 6, swimK: 1, eel: true },
+  parasite: { L: 3.0, R: 0.18, h: 1.05, w: 1.0, p1: 1.0, p2: 0.4, top: '#6a4a52', belly: '#e8c8c0', stripe: '#3a2a30', fin: '#a87a80', tail: 'ribbon', dorsal: 'ribbon', amp: 0.16, freq: 6.5, swimK: 0.9, eel: true },
+};
+
+const WAVE_PARS = /* glsl */ `
+uniform float uTime, uAmp, uFreq, uL, uEel, uTurn, uBite;
+attribute float aT;
+varying float vT;
+varying vec3 vLocal;
+`;
+// t: 0 — нос, 1 — кончик хвоста. Рыба машет задней частью, угорь — всем телом.
+const WAVE = /* glsl */ `
+  vT = aT;
+  vLocal = position;
+  float env = mix(aT * aT * 1.4, 0.35 + aT * 0.65, uEel);
+  float ph = aT * mix(4.0, 9.0, uEel) - uTime * uFreq;
+  transformed.x += sin(ph) * uAmp * env * uL;
+  // изгиб при повороте
+  transformed.x += uTurn * aT * aT * uL * 0.35;
+  // бросок при укусе: голова вперёд
+  transformed.z += uBite * (1.0 - aT) * 0.18 * uL;
+`;
+
+function makeMaterial(opts, uniforms, kind) {
+  const m = kind === 'fin'
+    ? new THREE.MeshPhysicalMaterial({ color: opts.fin, roughness: 0.4, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false, sheen: 0.6, sheenColor: new THREE.Color(opts.stripe) })
+    : new THREE.MeshPhysicalMaterial({ color: '#ffffff', roughness: 0.32, metalness: 0.15, clearcoat: 0.7, clearcoatRoughness: 0.3, iridescence: 0.55, iridescenceIOR: 1.4, sheen: 0.3, sheenColor: new THREE.Color(opts.stripe) });
+  m.userData.u = uniforms;
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uniforms);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\n' + WAVE_PARS)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WAVE);
+    const fragPars = `
+      uniform vec3 uTop, uBelly, uStripe;
+      uniform float uR, uTime, uPattern, uGlow, uHurt;
+      varying float vT; varying vec3 vLocal;
+    `;
+    let col;
+    if (kind === 'fin') {
+      // лучи плавника и полупрозрачный край
+      col = `
+        float rays = 0.65 + 0.35 * sin(atan(vLocal.y, vLocal.z) * 40.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, uStripe, 0.25) * rays;
+        diffuseColor.a *= 0.55 + 0.45 * rays;
+      `;
+    } else {
+      col = `
+        float side = clamp(vLocal.y / max(0.0001, uR) * 0.9 + 0.1, -1.0, 1.0);
+        vec3 c = mix(uBelly, uTop, smoothstep(-0.35, 0.45, side));
+        // чешуя: мелкая сетка, темнее к спине
+        float ang = atan(vLocal.y, vLocal.x);
+        vec2 sc = vec2(vT * 70.0, ang * 9.0);
+        sc.y += mod(floor(sc.x), 2.0) * 0.5;
+        float scale = smoothstep(0.15, 0.5, length(fract(sc) - 0.5));
+        c *= 1.0 - scale * 0.22 * smoothstep(-0.6, 0.6, side);
+        // полосы по бокам
+        float stripe = smoothstep(0.75, 0.95, sin(vT * 26.0 + ang * 0.4)) * uPattern * smoothstep(-0.5, 0.2, side) * (1.0 - smoothstep(0.8, 1.0, side));
+        c = mix(c, uStripe, stripe * 0.7);
+        // боковая линия
+        c = mix(c, uStripe, smoothstep(0.06, 0.0, abs(side - 0.05)) * 0.5 * (1.0 - vT));
+        diffuseColor.rgb = c;
+      `;
+    }
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + fragPars)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + col)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uStripe * uGlow * 0.6 + vec3(1.0, 0.2, 0.1) * uHurt * 0.8;');
+  };
+  return m;
+}
+
+// туловище: кольца вдоль оси Z, сечение — эллипс
+function bodyGeometry(o) {
+  const M = o.eel ? 72 : 44, N = 28;
+  const pos = [], ts = [], idx = [];
+  const prof = (t) => {
+    let r = Math.pow(Math.sin(Math.PI * Math.pow(Math.min(0.999, Math.max(0.001, t)), o.p1)), o.p2);
+    if (!o.eel) r *= 1 - 0.55 * Math.pow(Math.max(0, t - 0.72) / 0.28, 1.4); // хвостовой стебель
+    return Math.max(0.04, r) * o.R;
+  };
+  for (let i = 0; i <= M; i++) {
+    const t = i / M;
+    const z = o.L * (0.5 - t);
+    const r = prof(t);
+    for (let j = 0; j <= N; j++) {
+      const a = (j / N) * Math.PI * 2;
+      pos.push(Math.cos(a) * r * o.w, Math.sin(a) * r * o.h, z);
+      ts.push(t);
+    }
+  }
+  for (let i = 0; i < M; i++) for (let j = 0; j < N; j++) {
+    const a = i * (N + 1) + j, b = a + N + 1;
+    idx.push(a, b, a + 1, b, b + 1, a + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aT', new THREE.Float32BufferAttribute(ts, 1));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  g.userData.prof = prof;
+  return g;
+}
+
+// плоская фигура плавника → геометрия в пространстве рыбы с aT
+function finGeometry(shape, place, L) {
+  const g = new THREE.ShapeGeometry(shape, 8);
+  place(g);
+  const p = g.attributes.position;
+  const ts = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i++) ts[i] = Math.min(1, Math.max(0, 0.5 - p.getZ(i) / L));
+  g.setAttribute('aT', new THREE.BufferAttribute(ts, 1));
+  g.computeVertexNormals();
+  return g;
+}
+
+export class FishBody {
+  constructor(formKey = 'hunter', opts = {}) {
+    const o = { ...FORMS[formKey] || FORMS.hunter, ...opts };
+    this.form = formKey;
+    this.o = o;
+    this.object = new THREE.Group();
+    this.root = new THREE.Group();
+    this.object.add(this.root);
+    this.u = {
+      uTime: { value: 0 }, uAmp: { value: o.amp }, uFreq: { value: o.freq }, uL: { value: o.L }, uEel: { value: o.eel ? 1 : 0 },
+      uTurn: { value: 0 }, uBite: { value: 0 },
+      uTop: { value: new THREE.Color(o.top) }, uBelly: { value: new THREE.Color(o.belly) }, uStripe: { value: new THREE.Color(o.stripe) },
+      uR: { value: o.R }, uPattern: { value: formKey === 'flock' || formKey === 'vital' ? 1 : 0.5 }, uGlow: { value: formKey === 'light' ? 0.6 : 0.05 }, uHurt: { value: 0 },
+    };
+    this.time = Math.random() * 10;
+    this.state = { bite: 0, hurt: 0 };
+    const bodyGeo = bodyGeometry(o);
+    this.prof = bodyGeo.userData.prof;
+    this.bodyMat = makeMaterial(o, this.u, 'body');
+    const body = new THREE.Mesh(bodyGeo, this.bodyMat);
+    this.root.add(body);
+    this.finMat = makeMaterial(o, this.u, 'fin');
+    this.buildFins();
+    this.buildHead();
+    this.buildExtras();
+    this.root.traverse((m) => { if (m.isMesh) { m.castShadow = false; m.frustumCulled = false; } });
+  }
+
+  // точка на поверхности тела: t вдоль, a — угол сечения
+  surf(t, a, k = 1) {
+    const o = this.o, r = this.prof(t) * k;
+    return new THREE.Vector3(Math.cos(a) * r * o.w, Math.sin(a) * r * o.h, o.L * (0.5 - t));
+  }
+
+  buildFins() {
+    const o = this.o, L = o.L, R = o.R;
+    const add = (g) => this.root.add(new THREE.Mesh(g, this.finMat));
+    // хвост
+    const tz = -L / 2 + 0.02;
+    const ts = new THREE.Shape();
+    const H = R * (o.eel ? 1.4 : o.tail === 'fork' ? 2.4 : 1.6);
+    if (o.tail === 'fork') { ts.moveTo(0, 0); ts.quadraticCurveTo(-H * 0.5, H * 0.6, -H * 0.95, H * 1.05); ts.quadraticCurveTo(-H * 0.55, H * 0.15, -H * 0.5, 0); ts.quadraticCurveTo(-H * 0.55, -H * 0.15, -H * 0.95, -H * 1.05); ts.quadraticCurveTo(-H * 0.5, -H * 0.6, 0, 0); }
+    else if (o.tail === 'round') { ts.moveTo(0, 0); ts.quadraticCurveTo(-H * 0.3, H * 0.75, -H * 0.85, H * 0.55); ts.quadraticCurveTo(-H * 1.1, 0, -H * 0.85, -H * 0.55); ts.quadraticCurveTo(-H * 0.3, -H * 0.75, 0, 0); }
+    else if (o.tail === 'square') { ts.moveTo(0, 0); ts.lineTo(-H * 0.6, H * 0.8); ts.quadraticCurveTo(-H * 0.75, 0, -H * 0.6, -H * 0.8); ts.lineTo(0, 0); }
+    else { ts.moveTo(0, 0); ts.quadraticCurveTo(-H * 0.6, H * 0.5, -H * 1.2, 0); ts.quadraticCurveTo(-H * 0.6, -H * 0.5, 0, 0); }
+    add(finGeometry(ts, (g) => { g.rotateY(-Math.PI / 2); g.translate(0, 0, tz); }, L));
+    // спинной плавник
+    const ds = new THREE.Shape();
+    if (o.dorsal === 'ribbon') {
+      const n = 24;
+      ds.moveTo(0, 0);
+      // ленточные плавники сверху и снизу, от затылка до хвоста
+      for (const sgn of [1, -1]) {
+        const rs = new THREE.Shape();
+        const t0 = sgn > 0 ? 0.1 : 0.45;
+        rs.moveTo(0, sgn * this.prof(t0) * o.h * 0.8);
+        for (let i = 0; i <= n; i++) { const t = t0 + (i / n) * (0.99 - t0); rs.lineTo(-(t - t0) * L, sgn * (this.prof(t) * o.h * 0.8 + R * 0.28 * Math.sin(Math.PI * Math.min(1, (t - t0) / 0.12)))); }
+        for (let i = n; i >= 0; i--) { const t = t0 + (i / n) * (0.99 - t0); rs.lineTo(-(t - t0) * L, sgn * this.prof(t) * o.h * 0.6); }
+        add(finGeometry(rs, (g) => { g.rotateY(-Math.PI / 2); g.translate(0, 0, L * (0.5 - t0)); }, L));
+      }
+    } else {
+      const t0 = o.dorsal === 'low' ? 0.35 : 0.3, t1 = 0.68;
+      const hgt = R * (o.dorsal === 'sharp' ? 1.3 : o.dorsal === 'spiky' ? 1.1 : 0.7);
+      const y0 = this.prof(t0) * o.h * 0.92, y1 = this.prof(t1) * o.h * 0.92;
+      ds.moveTo(0, y0);
+      if (o.dorsal === 'spiky') { for (let i = 0; i <= 6; i++) { const f = i / 6; ds.lineTo(-f * (t1 - t0) * L, y0 + (y1 - y0) * f + (i % 2 ? hgt : hgt * 0.35)); } }
+      else ds.quadraticCurveTo(-(t1 - t0) * L * 0.25, y0 + hgt * 1.2, -(t1 - t0) * L * 0.75, y0 + hgt * 0.4);
+      ds.lineTo(-(t1 - t0) * L, y1);
+      ds.lineTo(0, y0);
+      add(finGeometry(ds, (g) => { g.rotateY(-Math.PI / 2); g.translate(0, 0, L * (0.5 - t0)); }, L));
+    }
+    // грудные плавники
+    if (!o.eel || this.form === 'cold') {
+      for (const s of [-1, 1]) {
+        const ps = new THREE.Shape();
+        const pl = R * (this.form === 'hunter' ? 1.5 : 1.2);
+        ps.moveTo(0, 0); ps.quadraticCurveTo(-pl * 0.4, pl * 0.5, -pl, pl * 0.15); ps.quadraticCurveTo(-pl * 0.6, -pl * 0.15, 0, 0);
+        const anchor = this.surf(0.28, s > 0 ? -0.45 : Math.PI + 0.45, 0.95);
+        add(finGeometry(ps, (g) => { g.rotateY(-Math.PI / 2); g.rotateZ(s * 0.9); g.translate(anchor.x, anchor.y, anchor.z); }, L));
+      }
+    }
+    // анальный плавник
+    if (!o.eel) {
+      const as = new THREE.Shape();
+      const ah = R * 0.6;
+      as.moveTo(0, 0); as.quadraticCurveTo(-L * 0.06, -ah, -L * 0.14, -ah * 0.6); as.lineTo(-L * 0.16, 0); as.lineTo(0, 0);
+      const y = -this.prof(0.62) * o.h * 0.9;
+      add(finGeometry(as, (g) => { g.rotateY(-Math.PI / 2); g.translate(0, y, L * (0.5 - 0.6)); }, L));
+    }
+  }
+
+  buildHead() {
+    const o = this.o;
+    const eyeT = o.eel ? 0.035 : 0.12;
+    const er = Math.max(0.045, o.R * (this.form === 'flock' ? 0.36 : this.form === 'light' ? 0.18 : 0.24));
+    const white = new THREE.MeshPhysicalMaterial({ color: '#f4f0e0', roughness: 0.1, clearcoat: 1 });
+    const pupil = new THREE.MeshPhysicalMaterial({ color: '#050608', roughness: 0.05, clearcoat: 1 });
+    const iris = new THREE.MeshStandardMaterial({ color: this.form === 'light' ? '#ff5aa0' : '#e8b040', roughness: 0.3 });
+    this.eyes = [];
+    for (const s of [-1, 1]) {
+      const p = this.surf(eyeT, s > 0 ? 0.35 : Math.PI - 0.35, 0.86);
+      const e = new THREE.Group();
+      e.position.copy(p);
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(er, 16, 12), white);
+      const ir = new THREE.Mesh(new THREE.SphereGeometry(er * 0.72, 14, 10), iris); ir.position.x = s * er * 0.42;
+      const pu = new THREE.Mesh(new THREE.SphereGeometry(er * 0.45, 12, 8), pupil); pu.position.x = s * er * 0.68;
+      e.add(ball, ir, pu);
+      this.root.add(e);
+      this.eyes.push(e);
+    }
+    // зубы хищника и удильщика
+    if (this.form === 'hunter' || this.form === 'light') {
+      const tooth = new THREE.MeshStandardMaterial({ color: '#f6f2e6', roughness: 0.3 });
+      const n = this.form === 'light' ? 9 : 7;
+      for (let i = 0; i < n; i++) {
+        const a = -Math.PI * 0.85 + (i / (n - 1)) * Math.PI * 0.7;
+        for (const jaw of [1, -1]) {
+          const p = this.surf(0.03 + Math.abs(i - (n - 1) / 2) * 0.012, jaw > 0 ? -0.15 - a * 0.05 : Math.PI + 0.15, 0.7);
+          const c = new THREE.Mesh(new THREE.ConeGeometry(o.R * 0.05, o.R * (this.form === 'light' ? 0.35 : 0.22), 5), tooth);
+          c.position.set(Math.cos(a + Math.PI / 2) * o.R * 0.35 * o.w, jaw * o.R * 0.06 - o.R * 0.12, o.L / 2 - 0.02 - Math.abs(i - (n - 1) / 2) * 0.012 * o.L);
+          c.rotation.x = jaw > 0 ? Math.PI : 0;
+          this.root.add(c);
+        }
+      }
+    }
+  }
+
+  buildExtras() {
+    const o = this.o;
+    if (this.form === 'light') {
+      // фонарь-приманка
+      const stalk = new THREE.CatmullRomCurve3([this.surf(0.08, Math.PI / 2, 0.9), new THREE.Vector3(0, o.R * 1.9, o.L * 0.45), new THREE.Vector3(0, o.R * 2.1, o.L * 0.75)]);
+      this.root.add(new THREE.Mesh(new THREE.TubeGeometry(stalk, 16, 0.02, 6), new THREE.MeshStandardMaterial({ color: '#5a2a4a', roughness: 0.5 })));
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color('#bff6ff').multiplyScalar(3) }));
+      bulb.position.copy(stalk.getPoint(1));
+      this.root.add(bulb);
+      this.lure = bulb;
+      const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.6), new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uT: this.u.uTime },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; vec4 mv = modelViewMatrix*vec4(0.0,0.0,0.0,1.0); float sc = length(modelMatrix[0].xyz); mv.xy += position.xy*sc; gl_Position = projectionMatrix*mv; }',
+        fragmentShader: 'varying vec2 vUv; uniform float uT; void main(){ float r = length(vUv-0.5)*2.0; float a = (exp(-r*5.0)*1.2 + exp(-r*2.0)*0.2) * (0.85 + 0.15*sin(uT*3.0)); gl_FragColor = vec4(vec3(0.6,0.95,1.0)*a, a); }',
+      }));
+      bulb.add(halo);
+      // светящиеся точки на боках
+      const dotMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff9ad0').multiplyScalar(2.2) });
+      for (let i = 0; i < 10; i++) for (const s of [-1, 1]) {
+        const d = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), dotMat);
+        d.position.copy(this.surf(0.2 + i * 0.06, s > 0 ? -0.55 : Math.PI + 0.55, 1.0));
+        this.root.add(d);
+      }
+    }
+    if (this.form === 'vital') {
+      // костяные пластины по спине и бокам
+      const plate = new THREE.MeshPhysicalMaterial({ color: '#8a7a4a', roughness: 0.55, metalness: 0.2, clearcoat: 0.4 });
+      const geo = new THREE.SphereGeometry(1, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+      for (let i = 0; i < 7; i++) for (const a of [Math.PI / 2, 0.75, Math.PI - 0.75]) {
+        const t = 0.15 + i * 0.085;
+        const p = this.surf(t, a, 0.92);
+        const m = new THREE.Mesh(geo, plate);
+        m.position.copy(p);
+        m.scale.set(o.R * 0.32, o.R * 0.12, o.R * 0.4);
+        m.lookAt(p.clone().add(new THREE.Vector3(Math.cos(a), Math.sin(a), 0)));
+        m.rotateX(Math.PI / 2);
+        this.root.add(m);
+      }
+    }
+    if (this.form === 'parasite') {
+      const disc = new THREE.Mesh(new THREE.TorusGeometry(o.R * 0.75, o.R * 0.18, 10, 24), new THREE.MeshPhysicalMaterial({ color: '#c86a7a', roughness: 0.4, clearcoat: 0.6 }));
+      disc.position.z = o.L / 2 - 0.01;
+      this.root.add(disc);
+    }
+    if (this.form === 'cold') {
+      // ледяной воротник у головы
+      const frill = new THREE.MeshPhysicalMaterial({ color: '#bff6ff', roughness: 0.2, transparent: true, opacity: 0.7, side: THREE.DoubleSide, clearcoat: 1 });
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const c = new THREE.Mesh(new THREE.ConeGeometry(0.04, o.R * 1.6, 4), frill);
+        const p = this.surf(0.06, a, 1);
+        c.position.copy(p);
+        c.lookAt(p.clone().add(new THREE.Vector3(Math.cos(a), Math.sin(a), -0.6)));
+        c.rotateX(Math.PI / 2);
+        this.root.add(c);
+      }
+    }
+  }
+
+  setScale(s) { this.root.scale.setScalar(s); }
+
+  // speed — скорость плавания (0..1+), turn — скорость поворота
+  update(dt, speed = 0.5, turn = 0) {
+    this.time += dt * (0.6 + Math.min(1.6, speed) * this.o.swimK * 1.2);
+    this.u.uTime.value = this.time;
+    this.u.uAmp.value = this.o.amp * (0.55 + Math.min(1.3, speed) * 0.6);
+    this.u.uTurn.value += (Math.max(-1, Math.min(1, turn)) - this.u.uTurn.value) * Math.min(1, dt * 6);
+    this.state.bite = Math.max(0, this.state.bite - dt * 3);
+    this.u.uBite.value = Math.sin(this.state.bite * Math.PI);
+    this.state.hurt = Math.max(0, this.state.hurt - dt * 2.5);
+    this.u.uHurt.value = this.state.hurt;
+    if (this.lure) this.lure.position.y += Math.sin(this.time * 2) * 0.0015;
+  }
+
+  dispose() {
+    this.root.traverse((m) => { if (m.isMesh) { m.geometry.dispose(); } });
+    this.bodyMat.dispose(); this.finMat.dispose();
+  }
+}

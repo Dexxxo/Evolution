@@ -20,6 +20,7 @@ import { Prologue } from './story/prologue.js';
 import { Episode2 } from './story/episode2.js';
 import { Episode3, seaForm } from './story/episode3.js';
 import { Minimap, HOUSE_COLORS } from './ui/minimap.js';
+import { SeaGame } from './sea/seaGame.js';
 import { DEV_R } from './creatures/devourer.js';
 import { HOUSE_KEYS, HOUSE_TITLE, HOUSE_NAMES, relWord } from './world/houses.js';
 import { Cutscenes } from './story/cutscenes.js';
@@ -89,6 +90,7 @@ async function boot() {
   const shadow = new Prologue(k00, renderer, audio);
   const cutscenes = new Cutscenes({ scene, camera, player, cradle, effects, audio, cine, renderer });
   const ep2 = new Episode2({ scene, eco: ecosystem, effects, food, cradle, hud, audio, bubbles, lines: lines2, rng, hooks: { scaleFound: () => playScaleVision(), climax: () => playEnding2() } });
+  const sea = new SeaGame({ renderer, camera, input, hud, audio, quality: QUALITY[qualityName] });
   const minimap = new Minimap($('minimap'), $('threatArrow'), $('dangerVignette'));
   const ep3 = new Episode3({ scene, eco: ecosystem, effects, cradle, hud, audio, bubbles, lines: lines3, rng, camera, houses: ep2.houses, hooks: { climax: () => playEnding3() } });
   const seen = new Set(store.get('seen', []));
@@ -103,6 +105,11 @@ async function boot() {
     if (c.key === 'grabber') onceHint('grabber', 'Хваталки охотятся на маленьких. Уплывай к золотому свету — туда они не суются', 7);
     if (c.key === 'inker') onceHint('inker', 'В водорослях прячутся чернильники. Свечение их отпугивает', 7);
     if (c.key === 'thorn') onceHint('thorn', 'Колючники жалят при касании. Их ест только острая челюсть или кислота', 7);
+  });
+  ecosystem.on('weakBite', (c) => {
+    const need = (c.def.needs || []).filter((n) => n !== 'jaw');
+    const what = need.map((n) => n === 'size2' ? 'подрасти' : n.split('|').map((id) => book.byId[id]?.name || id).join(' или ')).join(' и ');
+    onceHint('weak_' + c.key, `${c.name}: укус слабый, она крепкая. Чтобы прокусить как следует — ${what}`, 6);
   });
   ecosystem.on('playerBite', (c) => {
     audio.bite(); log.bites++;
@@ -175,10 +182,10 @@ async function boot() {
     for (let i = 0; i < 3; i++) player.feed({ satiety: 40, dna: 0, growth: 200 });
     player.shell = player.shellMax;
     S.episodeDone = true;
-    ep2.begin(player);
-    $('btnHouses').classList.remove('hidden');
+    if (kind !== 'sea') { ep2.begin(player); $('btnHouses').classList.remove('hidden'); }
     hud.hideHint();
     const R = ep2.houses.rels(player);
+    if (kind === 'sea') director.flags.neighbors = true;
     if (kind === 'ep2end') {
       player.lineage.ep2.startGen = player.lineage.generation - 2;
       setTimeout(() => hud.showHint('Проверка: плыви на север, к Разлому — там финал с Моргом', 7), 7000);
@@ -196,6 +203,12 @@ async function boot() {
       setTimeout(() => hud.showHint('Проверка: плыви вверх, в Разлом. Бой начнётся сам', 7), 6500);
     }
     if (kind === 'epoch') { await new Promise((r) => setTimeout(r, 1500)); playEnding3(); }
+    if (kind === 'sea') {
+      player.lineage.seaKey = $('quickForm').value;
+      player.lineage.seaForm = lines3.forms[player.lineage.seaKey][0];
+      await new Promise((r) => setTimeout(r, 300));
+      startSea();
+    }
   }
   $('btnGod').addEventListener('click', () => { audio.click(); player.god = !player.god; $('btnGod').textContent = 'Бессмертие: ' + (player.god ? 'вкл' : 'выкл'); });
   $('btnSpeed').addEventListener('click', () => { audio.click(); sim.scale = sim.scale > 1 ? 1 : 3; $('btnSpeed').textContent = 'Скорость: ×' + sim.scale; });
@@ -560,6 +573,7 @@ async function boot() {
       $('btnHouses').classList.remove('hidden');
       setTimeout(() => hud.toast('Эпизод 2 · Чёрная клетка', 3.5), 400);
     }
+    if (S.epEnding === 3) { S.epEnding = 0; startSea(); return; }
     if (S.epEnding === 2 && player.lineage.ep === 2) {
       S.epEnding = 0;
       S.mode = 'cine';
@@ -577,6 +591,49 @@ async function boot() {
     saveGame();
   });
 
+  // ---------- эпоха II «Безбрежье» ----------
+  function startSea() {
+    const L = player.lineage;
+    L.era = 2;
+    L.ep = 4;
+    if (!L.seaKey) L.seaKey = seaForm(L);
+    // мир клетки засыпает
+    player.body.object.visible = false;
+    bubbles.clear();
+    sea.start(L, L.seaKey);
+    S.mode = 'fadeIn'; S.fadeT = 0;
+    hud.show(true);
+    $('btnHouses').classList.add('hidden');
+    $('genLabel').textContent = `Поколение ${L.generation} · ${L.seaForm || 'Род'}`;
+    setTimeout(() => hud.toast('Эпоха II · Безбрежье', 3.5), 600);
+    setTimeout(() => hud.showHint(`Ты — ${(L.seaForm || 'рыба').toLowerCase()}. Ешь светящийся планктон и мелкую рыбу. В открытой воде охотятся Тени — прячься в рифе или в водорослях`, 8), 4200);
+    saveGame();
+  }
+  function seaDeath() {
+    // временно, до шага 3 (Чертог эпохи II): новое поколение — малёк на мелководье
+    S.dying = 0;
+    const L = player.lineage;
+    L.generation++;
+    fadeTo(1, 1).then(() => {
+      sea.start(L, L.seaKey);
+      $('genLabel').textContent = `Поколение ${L.generation} · ${L.seaForm || 'Род'}`;
+      hud.toast(`Поколение ${L.generation}`, 3);
+      fadeTo(0, 1.2);
+      saveGame();
+    });
+  }
+  function seaTick(dt, wdt) {
+    if (S.mode === 'fadeIn') { S.fadeT += dt; renderer.fade = Math.max(0, 1 - S.fadeT / 1.6); if (S.fadeT > 1.6) S.mode = 'play'; }
+    const move = input.update(camera.cam, sea.p.pos);
+    const actions = { attack: input.consume('attack') || input.attackHeld, dash: input.consume('dash') };
+    input.consume('divide'); input.consume('sucker');
+    if (wdt > 0) sea.update(wdt, move, actions);
+    if (sea.p.dead && !S.seaDying) { S.seaDying = true; hud.toast(sea.p.deathCause === 'age' ? 'Жизнь прожита' : 'Гибель', 2.5); setTimeout(() => { S.seaDying = false; seaDeath(); }, 2500); }
+    hud.update(sea.p, dt, []);
+    minimap.update(dt, sea.minimap());
+    render();
+  }
+
   // ---------- эпизод 3: Порог и конец эпохи I ----------
   async function playEnding3() {
     saveGame();
@@ -588,9 +645,10 @@ async function boot() {
     S.epEnding = 3;
     const form = lines3.forms[seaForm(player.lineage)];
     player.lineage.seaForm = form[0];
+    player.lineage.seaKey = seaForm(player.lineage);
     $('epSmall').textContent = 'Эпоха I завершена'; $('epTitle').textContent = 'Колыбель';
-    $('epNext').textContent = 'Далее: эпоха II «Безбрежье» — скоро';
-    $('btnEpContinue').textContent = 'Продолжить жить в Колыбели';
+    $('epNext').textContent = 'Далее: эпоха II «Безбрежье»';
+    $('btnEpContinue').textContent = 'Начать эпоху II';
     $('epStats').textContent = `Твой род станет: ${form[0]}. ${form[1]} · Поколений: ${player.lineage.generation} · мутаций: ${player.lineage.mutations.length}${player.lineage.rootMark ? ' · Метка Корней' : ''}`;
     lineageBook.push({ title: 'Порог: ' + form[0], lines: ['Род стал многоклеточным.', form[1]] });
     fillEpBook();
@@ -823,12 +881,14 @@ async function boot() {
     $('btnStart').classList.add('ghost');
     if (saved.lineage.ep === 2) $('titleSub').textContent = 'Эпизод 2 · Чёрная клетка';
     if (saved.lineage.ep === 3) $('titleSub').textContent = 'Эпизод 3 · Пожиратель';
+    if (saved.lineage.era === 2) $('titleSub').textContent = 'Эпоха II · Безбрежье';
   }
   $('btnContinue').addEventListener('click', () => {
     goLandscape();
     audio.start(); audio.click();
     try { restore(saved); } catch (e) { console.error('Сохранение повреждено', e); }
     startGame(true);
+    if (player.lineage.era === 2) startSea();
   });
   $('btnConfirmNo').addEventListener('click', () => { audio.click(); $('confirm').classList.add('hidden'); });
   $('btnConfirmYes').addEventListener('click', () => {
@@ -921,6 +981,7 @@ async function boot() {
       render();
       return;
     }
+    if (sea.active && (S.mode === 'play' || S.mode === 'fadeIn')) { seaTick(dt, wdt); return; }
     if (S.mode === 'title') {
       titleT += dt;
       const a = titleT * 0.05;
@@ -1029,7 +1090,7 @@ async function boot() {
     render();
   }
   requestAnimationFrame(frame);
-  window.__evo = { player, camera, cradle, food, renderer, S, scene, ecosystem, director, saveGame, snapshot, shadow, cutscenes, playEnding, playEnding2, vision, ep3, input, sim, lineageBook, log: () => log, ep2, startEp2: () => { S.episodeDone = true; ep2.begin(player); $('btnHouses').classList.remove('hidden'); }, startEp3: () => { if (!ep2.active) { S.episodeDone = true; ep2.begin(player); } player.lineage.ep2.done = true; ep3.begin(player); }, playEnding3 };
+  window.__evo = { player, camera, cradle, food, renderer, S, scene, ecosystem, director, saveGame, snapshot, shadow, cutscenes, playEnding, playEnding2, vision, ep3, sea, input, sim, lineageBook, log: () => log, ep2, startEp2: () => { S.episodeDone = true; ep2.begin(player); $('btnHouses').classList.remove('hidden'); }, startEp3: () => { if (!ep2.active) { S.episodeDone = true; ep2.begin(player); } player.lineage.ep2.done = true; ep3.begin(player); }, playEnding3 };
 }
 
 boot().catch((e) => {

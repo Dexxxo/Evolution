@@ -1,0 +1,372 @@
+import * as THREE from 'three';
+import { SeaWorld, SEA, seaZoneAt } from './seaWorld.js';
+import { FishBody } from './fishBody.js';
+import { Effects } from '../world/effects.js';
+import { Rng } from '../core/random.js';
+
+// Эпоха II, шаг 1: игрок-рыба в открытом море. Движение как в MOBA, атака-укус, рывок,
+// еда (планктон и косяки мелкой рыбы), рост, хищные Тени. Состояние рода — в lineage.era2.
+
+const SIZE_SCALE = [0, 0.9, 1.25, 1.65];
+const FORM_STATS = {
+  hunter:   { speed: 7.2, shell: 40, bite: 9, life: 420 },
+  light:    { speed: 5.6, shell: 42, bite: 7, life: 440 },
+  vital:    { speed: 5.0, shell: 62, bite: 6, life: 520 },
+  flock:    { speed: 7.8, shell: 30, bite: 5, life: 380 },
+  cold:     { speed: 6.2, shell: 44, bite: 7, life: 460 },
+  parasite: { speed: 6.0, shell: 38, bite: 6, life: 480 },
+};
+
+// простая рыбка для косяков (инстансы)
+function smallFishGeometry() {
+  const g = new THREE.SphereGeometry(1, 10, 6);
+  g.scale(0.12, 0.2, 0.5);
+  const tail = new THREE.ConeGeometry(0.16, 0.3, 4);
+  tail.rotateX(-Math.PI / 2);
+  tail.translate(0, 0, -0.6);
+  const pos = [...g.toNonIndexed().attributes.position.array, ...tail.toNonIndexed().attributes.position.array];
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.computeVertexNormals();
+  return out;
+}
+
+export class SeaGame {
+  constructor(d) {
+    Object.assign(this, d); // renderer, camera, input, hud, audio, quality
+    this.active = false;
+    this.rng = new Rng(901);
+  }
+
+  start(lineage, formKey) {
+    this.lineage = lineage;
+    this.form = formKey;
+    if (!this.world) {
+      this.world = new SeaWorld(this.quality);
+      this.effects = new Effects(this.world.scene);
+      this.buildFood();
+      this.buildSchools();
+      this.buildShadows();
+    }
+    if (this.fish) { this.world.scene.remove(this.fish.object); this.fish.dispose(); }
+    this.fish = new FishBody(formKey);
+    this.world.scene.add(this.fish.object);
+    const e = (lineage.era2 ||= { gen: 1, eaten: 0, bonus: 0 });
+    this.p = this.makePlayer(e);
+    this.renderer.view(this.world.scene, this.camera.cam);
+    this.camera.snap(this.p.pos);
+    this.active = true;
+  }
+
+  makePlayer(e) {
+    const st = FORM_STATS[this.form] || FORM_STATS.hunter;
+    const shellMax = Math.round(st.shell * (1 + e.bonus * 0.06));
+    const p = {
+      lineage: this.lineage, form: this.form,
+      pos: new THREE.Vector3(this.rng.float(-15, 15), 0, 150), vel: new THREE.Vector3(), heading: Math.PI,
+      size: 1, growth: 0, satiety: 100, dna: 0, dnaNeed: 50, shell: shellMax, shellMax,
+      age: 0, life: st.life, ageFrac: 0, ageStage() { const f = this.age / this.life; return f < 0.25 ? 'young' : f < 0.75 ? 'prime' : 'old'; }, dashCd: 0, dashT: 0, biteCd: 0, frost: 0,
+      reserve: 0, divideCost: 100, suck: null, dead: false, radius: 0.8,
+      mod: { bite: true, dash: true, sucker: this.form === 'parasite' },
+      speed: st.speed * (1 + e.bonus * 0.03), biteDmg: st.bite,
+    };
+    p.pos.y = this.world.heightAt(p.pos.x, p.pos.z) + 4;
+    return p;
+  }
+
+  // ---------- еда: планктон ----------
+  buildFood() {
+    const n = 70, per = 10;
+    this.plankton = [];
+    const geo = new THREE.IcosahedronGeometry(0.16, 1);
+    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#bfffd0').multiplyScalar(2.2) });
+    this.planktonMesh = new THREE.InstancedMesh(geo, mat, n * per);
+    this.planktonMesh.frustumCulled = false;
+    for (let c = 0; c < n; c++) {
+      const z = this.rng.chance(0.4) ? this.rng.float(60, 200) : this.rng.float(-140, 200);
+      const x = this.rng.float(-190, 190);
+      const y = this.world.heightAt(x, z) + this.rng.float(2.5, 7);
+      for (let i = 0; i < per; i++) this.plankton.push({ c: new THREE.Vector3(x, y, z), off: new THREE.Vector3(this.rng.float(-2, 2), this.rng.float(-1, 1), this.rng.float(-2, 2)), alive: true, t: 0, ph: this.rng.float(0, 6) });
+    }
+    this.world.scene.add(this.planktonMesh);
+  }
+
+  // ---------- косяки мелкой рыбы ----------
+  buildSchools() {
+    const S = 12, per = 16;
+    this.schools = [];
+    const mat = new THREE.MeshStandardMaterial({ color: '#d8e8f0', metalness: 0.5, roughness: 0.3 });
+    this.schoolMesh = new THREE.InstancedMesh(smallFishGeometry(), mat, S * per);
+    this.schoolMesh.frustumCulled = false;
+    const cols = ['#dfeaf2', '#ffd27a', '#9ad8ff', '#ff9a8a'];
+    const col = new THREE.Color();
+    for (let s = 0; s < S; s++) {
+      const z = this.rng.float(-120, 190), x = this.rng.float(-180, 180);
+      const sc = { c: new THREE.Vector3(x, this.world.heightAt(x, z) + 6, z), dir: this.rng.float(0, 6.28), fish: [], flee: 0 };
+      for (let i = 0; i < per; i++) {
+        sc.fish.push({ off: new THREE.Vector3(this.rng.float(-3, 3), this.rng.float(-1.2, 1.2), this.rng.float(-3, 3)), alive: true, t: 0, pos: new THREE.Vector3(), ph: this.rng.float(0, 6) });
+        this.schoolMesh.setColorAt(s * per + i, col.set(cols[s % cols.length]));
+      }
+      this.schools.push(sc);
+    }
+    this.world.scene.add(this.schoolMesh);
+  }
+
+  // ---------- хищные Тени открытой воды ----------
+  buildShadows() {
+    this.shadows = [];
+    for (let i = 0; i < 3; i++) {
+      const f = new FishBody('hunter', { top: '#141c26', belly: '#4a5660', stripe: '#8a2a2a', fin: '#202a34' });
+      f.setScale(2.6);
+      const a = this.rng.float(0, 6.28);
+      const pos = new THREE.Vector3(Math.cos(a) * 110, 0, Math.sin(a) * 80 - 20);
+      pos.y = this.world.heightAt(pos.x, pos.z) + 9;
+      this.world.scene.add(f.object);
+      this.shadows.push({ f, pos, vel: new THREE.Vector3(), heading: a, wander: pos.clone(), cd: 0, chasing: false, hp: 60 });
+    }
+  }
+
+  // ---------- кадр ----------
+  update(dt, move, actions) {
+    const p = this.p, W = this.world, t = W.time;
+    // атака
+    if (actions.attack) this.tryBite();
+    // рывок
+    p.dashCd = Math.max(0, p.dashCd - dt);
+    p.dashT = Math.max(0, p.dashT - dt);
+    if (actions.dash && p.dashCd <= 0 && !p.dead) { p.dashT = 0.35; p.dashCd = 3; this.audio.dash?.(); this.effects.burst(p.pos, '#bff6ff', 14, 2.5, 0.3); }
+    p.biteCd = Math.max(0, p.biteCd - dt);
+    // движение: разворот плавный, скорость вдоль курса
+    if (!p.dead) {
+      const want = move.length();
+      if (want > 0.05) {
+        const target = Math.atan2(move.x, move.y);
+        let d = target - p.heading;
+        while (d > Math.PI) d -= Math.PI * 2;
+        while (d < -Math.PI) d += Math.PI * 2;
+        const turn = Math.max(-1, Math.min(1, d / 0.6));
+        p.heading += Math.max(-dt * 5, Math.min(dt * 5, d));
+        p.turn = turn;
+      } else p.turn = 0;
+      const sp = p.speed * (1 + (p.size - 1) * 0.12) * Math.min(1, want) * (p.dashT > 0 ? 2.8 : 1);
+      const dir = new THREE.Vector3(Math.sin(p.heading), 0, Math.cos(p.heading));
+      p.vel.x += (dir.x * sp - p.vel.x) * Math.min(1, dt * 3);
+      p.vel.z += (dir.z * sp - p.vel.z) * Math.min(1, dt * 3);
+      p.pos.x += p.vel.x * dt; p.pos.z += p.vel.z * dt;
+      const r = Math.hypot(p.pos.x, p.pos.z);
+      if (r > SEA.radius - 22) { p.pos.x *= (SEA.radius - 22) / r; p.pos.z *= (SEA.radius - 22) / r; }
+      // высота: держится над дном
+      const floor = W.heightAt(p.pos.x, p.pos.z);
+      const wantY = Math.min(SEA.surfaceY - 4, floor + 2.5 + p.size * 1.2);
+      p.pos.y += (wantY - p.pos.y) * Math.min(1, dt * 2);
+      // голод и возраст
+      p.satiety = Math.max(0, p.satiety - dt * 0.8);
+      if (p.satiety <= 0) this.hurt(dt * 2, 'hunger');
+      p.age += dt;
+      p.ageFrac = Math.min(1, p.age / p.life);
+      if (p.age >= p.life) { p.dead = true; p.deathCause = 'age'; }
+    }
+    // тело
+    const sc = SIZE_SCALE[p.size];
+    p.visual = (p.visual || sc) + (sc - (p.visual || sc)) * Math.min(1, dt * 2);
+    p.radius = 0.55 * p.visual * (this.fish.o.L / 2);
+    this.fish.setScale(p.visual);
+    this.fish.object.position.copy(p.pos);
+    this.fish.object.rotation.set(0, p.heading, 0);
+    this.fish.update(dt, p.vel.length() / p.speed, p.turn || 0);
+    this.updateFood(dt);
+    this.updateSchools(dt);
+    this.updateShadows(dt);
+    W.update(dt, p.pos);
+    this.effects.update(dt);
+    // камера
+    this.camera.baseDist = (6.5 + p.size * 2.6) * (innerHeight < 520 ? 0.9 : 1);
+    this.camera.pitch = 0.62; // ниже, чем у клетки: видно рыбу сбоку
+    this.camera.update(dt, p.pos, p.vel);
+    this.input.plane.constant = -p.pos.y;
+  }
+
+  hurt(n, by) {
+    const p = this.p;
+    if (p.dead || p.god) return;
+    p.shell -= n;
+    if (by && by !== 'hunger') { this.fish.state.hurt = 1; this.audio.hurt?.(); this.camera.shake = 0.4; }
+    if (p.shell <= 0) { p.shell = 0; p.dead = true; p.deathCause = by === 'hunger' ? 'hunger' : 'shell'; p.lastHitBy = by; }
+  }
+
+  eat(food) {
+    const p = this.p, e = this.lineage.era2;
+    p.satiety = Math.min(100, p.satiety + food.sat);
+    p.dna += food.dna;
+    p.growth += food.grow;
+    e.eaten++;
+    if (p.size < 3 && p.growth >= (p.size === 1 ? 50 : 140)) {
+      p.size++;
+      p.shellMax = Math.round(p.shellMax * 1.25); p.shell = Math.min(p.shellMax, p.shell + 12);
+      this.hud.toast(p.size === 3 ? 'Зрелость' : 'Ты выросла', 2.4);
+      this.audio.grow?.();
+      this.effects.ring(p.pos, '#ffd88a', 40, 4 + p.size * 2, 0.5);
+    }
+    if (p.dna >= p.dnaNeed) {
+      p.dna = 0; p.dnaNeed = Math.round(p.dnaNeed * 1.4);
+      e.bonus++;
+      p.speed *= 1.03; p.shellMax = Math.round(p.shellMax * 1.06); p.shell = Math.min(p.shellMax, p.shell + 6);
+      this.hud.toast('Тело крепнет', 2.4);
+      this.hud.showHint('Новые мутации моря появятся в следующем шаге. Пока ДНК делает тело быстрее и крепче', 5);
+      this.audio.dnaFull?.();
+    }
+  }
+
+  // укус: ближняя рыбка косяка или Тень
+  tryBite() {
+    const p = this.p;
+    if (p.dead || p.biteCd > 0) return;
+    const reach = p.radius + 1.6;
+    const mouth = p.pos.clone().add(new THREE.Vector3(Math.sin(p.heading), 0, Math.cos(p.heading)).multiplyScalar(p.radius * 0.8));
+    let best = null, bd = reach + 2.5;
+    for (const s of this.schools) for (const f of s.fish) {
+      if (!f.alive) continue;
+      const d = f.pos.distanceTo(mouth);
+      if (d < bd) { bd = d; best = f; }
+    }
+    let shadow = null;
+    for (const sh of this.shadows) { const d = sh.pos.distanceTo(mouth) - 2.2; if (d < bd) { bd = d; shadow = sh; best = null; } }
+    p.biteCd = 0.55;
+    this.fish.state.bite = 1;
+    if (best && bd < reach) {
+      best.alive = false; best.t = 30;
+      this.eat({ sat: 9, dna: 5, grow: 6 });
+      this.effects.burst(best.pos, '#ffe0c0', 10, 2.5, 0.3);
+      this.audio.bite?.();
+    } else if (shadow && bd < reach) {
+      shadow.hp -= p.biteDmg * (p.size >= 3 ? 1.5 : 1);
+      shadow.f.state.hurt = 1;
+      shadow.flee = 3;
+      this.effects.burst(shadow.pos, '#ff9a8a', 14, 3, 0.35);
+      this.audio.bite?.();
+      if (shadow.hp <= 0) {
+        this.eat({ sat: 40, dna: 25, grow: 30 });
+        this.hud.toast('Тень повержена', 2.4);
+        shadow.hp = 60;
+        const a = this.rng.float(0, 6.28);
+        shadow.pos.set(Math.cos(a) * 180, 0, Math.sin(a) * 120 - 40);
+        shadow.pos.y = this.world.heightAt(shadow.pos.x, shadow.pos.z) + 9;
+      }
+    } else if (best && bd < reach + 2.5) {
+      // подплыть ближе
+      p.heading = Math.atan2(best.pos.x - p.pos.x, best.pos.z - p.pos.z);
+      p.biteCd = 0.1;
+    }
+  }
+
+  updateFood(dt) {
+    const p = this.p, d = new THREE.Object3D(), t = this.world.time;
+    this.plankton.forEach((f, i) => {
+      if (!f.alive) { f.t -= dt; if (f.t <= 0) f.alive = true; }
+      d.position.copy(f.c).add(f.off);
+      d.position.x += Math.sin(t * 0.7 + f.ph) * 0.4; d.position.y += Math.sin(t * 0.9 + f.ph * 2) * 0.3;
+      d.scale.setScalar(f.alive ? 1 + Math.sin(t * 3 + f.ph) * 0.2 : 0.0001);
+      d.updateMatrix();
+      this.planktonMesh.setMatrixAt(i, d.matrix);
+      if (f.alive && !p.dead && Math.abs(d.position.x - p.pos.x) < 3 && Math.abs(d.position.z - p.pos.z) < 3 && d.position.distanceTo(p.pos) < p.radius + 0.9) {
+        f.alive = false; f.t = 25;
+        this.eat({ sat: 3, dna: 1.6, grow: 1.6 });
+        this.effects.burst(d.position, '#bfffd0', 4, 1.5, 0.25);
+        this.audio.eat?.('algae');
+      }
+    });
+    this.planktonMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  updateSchools(dt) {
+    const p = this.p, d = new THREE.Object3D(), t = this.world.time;
+    let k = 0;
+    for (const s of this.schools) {
+      // косяк кружит и убегает от игрока
+      const toP = new THREE.Vector3(s.c.x - p.pos.x, 0, s.c.z - p.pos.z);
+      const dist = toP.length();
+      if (dist < 9 && !p.dead) { s.dir = Math.atan2(toP.x, toP.z) + Math.sin(t) * 0.4; s.flee = 1.5; }
+      s.flee = Math.max(0, s.flee - dt);
+      s.dir += Math.sin(t * 0.3 + s.c.x) * dt * 0.4;
+      const sp = s.flee > 0 ? 6.5 : 2.2;
+      s.c.x += Math.sin(s.dir) * sp * dt; s.c.z += Math.cos(s.dir) * sp * dt;
+      const r = Math.hypot(s.c.x, s.c.z);
+      if (r > SEA.radius - 40) s.dir = Math.atan2(-s.c.x, -s.c.z);
+      s.c.y += (this.world.heightAt(s.c.x, s.c.z) + 6 - s.c.y) * Math.min(1, dt);
+      for (const f of s.fish) {
+        if (!f.alive) { f.t -= dt; if (f.t <= 0 && dist > 25) f.alive = true; }
+        f.pos.copy(s.c).add(f.off);
+        f.pos.x += Math.sin(t * 1.3 + f.ph) * 0.5; f.pos.y += Math.sin(t * 1.7 + f.ph) * 0.3;
+        d.position.copy(f.pos);
+        d.rotation.set(0, s.dir + Math.sin(t * 8 + f.ph) * 0.15, 0);
+        d.scale.setScalar(f.alive ? 1 : 0.0001);
+        d.updateMatrix();
+        this.schoolMesh.setMatrixAt(k++, d.matrix);
+      }
+    }
+    this.schoolMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  // Тени: патрулируют открытую воду, в риф и лес не заплывают, охотятся на мелких
+  updateShadows(dt) {
+    const p = this.p;
+    this.threat = null;
+    for (const sh of this.shadows) {
+      sh.cd = Math.max(0, sh.cd - dt);
+      sh.flee = Math.max(0, (sh.flee || 0) - dt);
+      const zoneP = seaZoneAt(p.pos.x, p.pos.z);
+      const safe = zoneP === 'reef' || zoneP === 'kelp' || zoneP === 'shallows';
+      const dP = sh.pos.distanceTo(p.pos);
+      sh.chasing = !p.dead && !safe && p.size < 3 && dP < 26 && sh.flee <= 0;
+      let target;
+      if (sh.flee > 0) target = sh.pos.clone().add(sh.pos.clone().sub(p.pos).setY(0).normalize().multiplyScalar(10));
+      else if (sh.chasing) target = p.pos;
+      else {
+        if (sh.pos.distanceTo(sh.wander) < 6 || this.rng.chance(dt * 0.05)) {
+          for (let i = 0; i < 10; i++) { const a = this.rng.float(0, 6.28), r = this.rng.float(40, 190); const x = Math.cos(a) * r, z = Math.sin(a) * r; const zn = seaZoneAt(x, z); if (zn === 'open' || zn === 'abyss' || zn === 'bones') { sh.wander.set(x, 0, z); break; } }
+        }
+        target = sh.wander;
+      }
+      const want = Math.atan2(target.x - sh.pos.x, target.z - sh.pos.z);
+      let dd = want - sh.heading;
+      while (dd > Math.PI) dd -= Math.PI * 2; while (dd < -Math.PI) dd += Math.PI * 2;
+      sh.heading += Math.max(-dt * 2, Math.min(dt * 2, dd));
+      const sp = sh.chasing ? 7.4 : sh.flee > 0 ? 8 : 3.2;
+      sh.vel.set(Math.sin(sh.heading) * sp, 0, Math.cos(sh.heading) * sp);
+      sh.pos.addScaledVector(sh.vel, dt);
+      // не заходит в укрытия
+      const zn = seaZoneAt(sh.pos.x, sh.pos.z);
+      if (zn === 'reef' || zn === 'kelp' || zn === 'shallows') { sh.pos.addScaledVector(sh.vel, -dt * 1.5); sh.wander.set(0, 0, -60); sh.chasing = false; }
+      sh.pos.y += (this.world.heightAt(sh.pos.x, sh.pos.z) + 7 - sh.pos.y) * Math.min(1, dt);
+      sh.f.object.position.copy(sh.pos);
+      sh.f.object.rotation.y = sh.heading;
+      sh.f.update(dt, sp / 6, dd);
+      if (sh.chasing) {
+        if (!this.threat || dP < this.threat.dist) this.threat = { x: sh.pos.x, z: sh.pos.z, dist: dP, level: 0.5 };
+        if (dP < 2.4 + p.radius && sh.cd <= 0) {
+          sh.cd = 1.6; sh.f.state.bite = 1;
+          this.hurt(12, 'Тень');
+          this.effects.burst(p.pos, '#ff6a5a', 14, 3, 0.35);
+          sh.flee = 1.2;
+        }
+      }
+    }
+  }
+
+  minimap() {
+    const Z = SEA.zones, p = this.p;
+    const zones = [
+      { r: SEA.radius, c: '#0d3a52' },
+      { x: Z.abyss.x, z: Z.abyss.z, r: Z.abyss.r, c: '#06142a' },
+      { x: Z.shallows.x, z: Z.shallows.z, r: Z.shallows.r, c: '#3a8a8a' },
+      { x: Z.reef.x, z: Z.reef.z, r: Z.reef.r, c: '#7a4a6a' },
+      { x: Z.kelp.x, z: Z.kelp.z, r: Z.kelp.r, c: '#2a4a22' },
+      { x: Z.bones.x, z: Z.bones.z, r: Z.bones.r, c: '#8a8270' },
+    ];
+    const dots = this.shadows.map((s) => ({ x: s.pos.x, z: s.pos.z, c: '#ff3a2a', r: 2.2, scale: 1.4, pulse: s.chasing, label: 'Тень' }));
+    for (const s of this.schools) dots.push({ x: s.c.x, z: s.c.z, c: '#e8f2ff', r: 1.6, scale: 1 });
+    return { R: SEA.radius, zones, player: p.pos, heading: p.heading, dots, marks: [], threat: this.threat };
+  }
+
+  stop() { this.active = false; }
+}

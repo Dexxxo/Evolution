@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Проба рыб</title>
+<script type="importmap">{ "imports": { "three": "../vendor/three.js" } }</script>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style></head>
+<body><canvas id="c"></canvas>
+<script type="module">
+import * as THREE from 'three';
+import { Renderer } from '../src/render/renderer.js';
+import { FishBody, FORMS } from '../src/sea/fishBody.js';
+const r = new Renderer(document.getElementById('c'), 'high');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#0e4c6a');
+scene.fog = new THREE.FogExp2('#0e4c6a', 0.02);
+const cam = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 200);
+cam.position.set(0, 3.2, 12); cam.lookAt(0, 0, 0);
+scene.add(new THREE.HemisphereLight('#bfefff', '#1a3a40', 1.6));
+const sun = new THREE.DirectionalLight('#fff4dc', 2.4); sun.position.set(3, 10, 6); scene.add(sun);
+const env = new THREE.PMREMGenerator(r.gl); scene.environment = env.fromScene(new (await import('../vendor/three.js')).Scene()).texture;
+r.setup(scene, cam);
+const fish = Object.keys(FORMS).map((k, i) => {
+  const f = new FishBody(k);
+  f.object.position.set((i % 3 - 1) * 4.2, i < 3 ? 1.4 : -1.6, 0);
+  f.object.rotation.y = Math.PI / 2 + 0.35;
+  scene.add(f.object);
+  return f;
+});
+let t = 0;
+function loop(){ t += 1/60; fish.forEach((f, i) => { f.update(1/60, 0.8, Math.sin(t + i) * 0.3); }); r.render(t); requestAnimationFrame(loop); }
+loop();
+</script></body></html>
