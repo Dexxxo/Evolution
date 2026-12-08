@@ -109,6 +109,7 @@ export class Minimap {
     const s = Math.min(w / Math.abs(sx || 1e-6), h / Math.abs(sy || 1e-6));
     this.arrow.style.transform = `translate(${innerWidth / 2 + sx * s}px, ${innerHeight / 2 + sy * s}px) rotate(${ang}rad)`;
     this.arrow.classList.toggle('boss', !!t.boss);
+    this.arrow.classList.toggle('food', !!t.food);
     this.arrow.classList.add('on');
   }
 }

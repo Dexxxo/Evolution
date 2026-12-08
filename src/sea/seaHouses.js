@@ -161,6 +161,7 @@ export class SeaHouses {
     if (st.tier > before) {
       // Дом вырос — об этом слышно во всём море (слухи разносят Арданы)
       g.hud.toast(fill(this.lines.evolve[key][st.tier - 1], { gen: st.gen }), 3.2);
+      g.news(fill(this.lines.evolve[key][st.tier - 1], { gen: st.gen }));
       if (!g.lineage.era2.saidEvolve) { g.lineage.era2.saidEvolve = true; setTimeout(() => g.hud.showHint(this.lines.evolveHint, 9), 3400); }
       if (LOOK[key].form === g.form && !st.saidRival) { st.saidRival = true; setTimeout(() => g.hud.showHint(fill(this.lines.rivalHint, { house: this.lines.title[key] }), 7), 9000); }
     }
@@ -177,6 +178,7 @@ export class SeaHouses {
       this.members.push(m);
     }
     g.hud.toast(this.lines.huntersSent[key], 3);
+    g.news(`Дом ${this.lines.title[key]} отправил охотников за родом`);
     g.audio.tone?.(110, 0.7, 'sawtooth', 0.05, 0.7);
   }
 
@@ -386,6 +388,7 @@ export class SeaHouses {
       this.remember(key, { type: 'rescue', name: m.name || this.lines.kin[key], place: PLACE[seaZoneAt(m.pos.x, m.pos.z)] });
       if (st.mem.length) st.mem[st.mem.length - 1].said = !fresh; // благодарность вслух только за первый раз
       g.say(this.name(m), SEA_HOUSE_COLOR[key], this.lines.rescueNow[key]);
+      if (fresh) g.news(fill(this.lines.debtHint, { house: this.lines.title[key] }).split('.')[0]);
       if (fresh) setTimeout(() => g.hud.showHint(fill(this.lines.debtHint, { house: this.lines.title[key] }), 7), 2500);
       return;
     }
@@ -430,6 +433,7 @@ export class SeaHouses {
       g.lineage.era2.blood = (g.lineage.era2.blood || 0) + 2;
       const near = this.members.find((m) => m.key === key && m.alive && !m.hunter);
       g.say(near ? this.name(near) : this.headName(key), SEA_HOUSE_COLOR[key], this.lines.eggsNow[key]);
+      g.news(`Съела икру Дома ${this.lines.title[key]} — кровная обида`);
       if (!was) this.sendHunters(key, true);
     }
     if (n.count <= 0) { n.alive = false; n.eggs.g.visible = false; return true; }

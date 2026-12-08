@@ -76,6 +76,8 @@
   <div class="flash" id="flash"></div>
   <div class="goal hidden" id="goal"><b>Цель</b><span></span></div>
   <div class="say" id="say"><b></b><span></span></div>
+  <div class="meet" id="meet"><small>Новое существо</small><b class="mt"></b><i class="ms"></i><p class="mw"></p><p class="mh"></p></div>
+  <div class="zone-banner" id="zoneBanner"><b></b><span></span></div>
   <div class="skills" id="touchButtons">
     <button id="btnAttack" class="tbtn main locked" aria-label="Атака"><svg viewBox="0 0 24 24"><path d="M5 9c2-4 12-4 14 0M5 15c2 4 12 4 14 0" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M7.5 9.6l1.2 2.2 1.3-2.4M11 9.4l1 2.4 1-2.4M14 9.6l1.3 2.4 1.2-2.2M8.5 14.4l1.3-2.2 1.2 2.4M12.4 14.6l1.3-2.4 1.2 2.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><b class="key">␣</b><i class="lock"></i></button>
     <button id="btnDash" class="tbtn locked" aria-label="Рывок"><svg viewBox="0 0 24 24"><path d="M4 12h11M11 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><em id="dashCd"></em><b class="key">Q</b><i class="lock"></i></button>
@@ -126,6 +128,7 @@
     <button class="btn-main" id="btnResume">Продолжить</button>
     <button class="btn-main ghost" id="btnBook">Книга Рода</button>
     <button class="btn-main ghost hidden" id="btnHouses">Дома Колыбели</button>
+    <button class="btn-main ghost hidden" id="btnBestiary">Бестиарий</button>
     <button class="btn-main ghost hidden" id="btnGod">Бессмертие: выкл</button>
     <button class="btn-main ghost hidden" id="btnSpeed">Скорость: ×1</button>
     <button class="btn-main ghost" id="btnPauseSettings">Настройки</button>
@@ -135,6 +138,17 @@
     <p class="panel-note" id="saveNote">Игра сохраняется сама</p>
   </div>
 </div>
+
+<div id="bestiaryPanel" class="overlay hidden">
+  <div class="panel wide book">
+    <h2>Бестиарий моря</h2>
+    <p class="panel-note">Кого встречал твой род. Размер решает, кто кого может ранить: ты малёк 1, подросток 2, взрослая 3.</p>
+    <div class="book-list" id="bestiaryList"></div>
+    <button class="btn-main" id="btnBestiaryClose">Закрыть</button>
+  </div>
+</div>
+
+<div id="recap" class="recap hidden"><div class="recap-in"><small>Ранее…</small><div id="recapLines"></div><i>Коснись, чтобы продолжить</i></div></div>
 
 <div id="housesPanel" class="overlay hidden">
   <div class="panel wide book">

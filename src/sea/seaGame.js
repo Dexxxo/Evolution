@@ -11,6 +11,7 @@ import { Abilities, ABILITY } from './abilities.js';
 import { Shadows } from './predators.js';
 import { Fauna } from './fauna.js';
 import { TargetUi } from './targetUi.js';
+import { Clarity } from './clarity.js';
 
 // размер Домов в море (их эволюция идёт своим темпом)
 const HOUSE_SIZE = { tzarra: 5, silve: 3, garr: 3, ardan: 2, morg: 3 };
@@ -65,6 +66,7 @@ export class SeaGame {
       this.houses = new SeaHouses(this, this.houseLines);
       this.fauna = new Fauna(this);
       this.tui = new TargetUi(this);
+      this.clarity = new Clarity(this, this.bestiary || []);
     }
     this.predators.build();
     this.brood.reset(heir);
@@ -82,6 +84,7 @@ export class SeaGame {
     if (hs === 1) this.p.growth = 30;
     if (hs === 2) { this.p.size = 2; this.p.growth = 55; this.p.shellMax = Math.round(this.p.shellMax * 1.25); this.p.shell = this.p.shellMax; }
     (this.ab ||= new Abilities(this)).reset();
+    this.clarity.reset();
     // кнопка Q: значок и название умения формы
     const btn = document.getElementById('btnDash'), A = ABILITY[this.form] || ABILITY.hunter;
     if (btn) { btn.querySelector('svg').innerHTML = A.icon; btn.setAttribute('aria-label', A.name); }
@@ -309,6 +312,7 @@ export class SeaGame {
     this.predators.update(dt);
     this.life.update(dt);
     this.houses.update(dt);
+    this.clarity.update(dt);
     this.fauna.update(dt);
     if (actions.divide) this.brood.lay();
     this.brood.update(dt);
@@ -325,6 +329,8 @@ export class SeaGame {
   }
 
   // реплика рыбы Дома над морем
+  news(text) { this.clarity?.news(text); }
+
   say(name, color, text) {
     const el = document.getElementById('say');
     if (!el) return;
@@ -441,6 +447,7 @@ export class SeaGame {
       if (o.hp <= 0) {
         this.eat({ sat: 60, dna: 40, grow: 50 });
         this.hud.toast('Тень повержена', 2.8);
+        this.news('Убила Тень');
         this.effects.burst(o.pos, '#ff9a8a', 40, 4, 0.6);
         this.lineage.era2.blood = (this.lineage.era2.blood || 0) + 3;
         this.predators.killed(o);
@@ -494,6 +501,7 @@ export class SeaGame {
       p.size++;
       p.shellMax = Math.round(p.shellMax * 1.25); p.shell = Math.min(p.shellMax, p.shell + 12);
       this.hud.toast(p.size === 3 ? 'Зрелость' : 'Ты выросла', 2.4);
+      if (p.size === 3) this.news('Выросла до взрослой');
       this.audio.grow?.();
       this.effects.ring(p.pos, '#ffd88a', 40, 4 + p.size * 2, 0.5);
     }
@@ -575,6 +583,7 @@ export class SeaGame {
       if (f.alive && !p.dead && Math.abs(d.position.x - p.pos.x) < 3 && Math.abs(d.position.z - p.pos.z) < 3 && Math.hypot(d.position.x - p.pos.x, d.position.z - p.pos.z) < p.radius + 1.1 && Math.abs(d.position.y - p.pos.y) < 4) {
         f.alive = false; f.t = 25;
         this.eat({ sat: 3, dna: 1.6, grow: 1.6 });
+        this.clarity.onPlankton();
         this.effects.burst(d.position, '#bfffd0', 4, 1.5, 0.25);
         this.audio.eat?.('algae');
       }

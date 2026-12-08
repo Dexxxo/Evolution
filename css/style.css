@@ -454,3 +454,41 @@ body:not(.touch) .skills { transform: scale(0.78); transform-origin: right botto
 .kin-line.alarm { color: #ff7a5a; animation: kinAlarm 0.9s ease-in-out infinite; }
 @keyframes kinAlarm { 50% { opacity: 0.45; } }
 html.text-large .kin-line { font-size: 14px; }
+
+/* знакомство с существом */
+.meet { position: absolute; left: calc(12px + var(--safe-l, 0px)); top: calc(132px + var(--safe-t, 0px)); width: min(30vw, 210px); padding: 8px 12px 9px; border-radius: 12px;
+  background: rgba(6, 22, 28, 0.82); border: 1px solid rgba(255,255,255,0.14); border-left: 4px solid #9ad8ff; color: var(--ink); pointer-events: none;
+  opacity: 0; transform: translateX(-12px); transition: opacity .4s, transform .4s; z-index: 6; }
+.meet.on { opacity: 1; transform: none; }
+.meet small { display: block; font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-dim); }
+.meet .mt { display: block; font-family: 'Cormorant SC', serif; font-size: 19px; color: var(--gold); line-height: 1.1; }
+.meet .ms { display: block; font-style: normal; font-size: 11px; color: var(--ink-dim); margin: 1px 0 4px; }
+.meet p { margin: 0 0 3px; font-size: 12.5px; line-height: 1.3; }
+.meet .mh { color: #d8f0ff; }
+.meet .mh::before { content: 'Как быть: '; color: var(--ink-dim); }
+.meet.prey { border-left-color: #6ee08a; } .meet.equal { border-left-color: #ffd060; } .meet.danger { border-left-color: #ff5a4a; } .meet.kin { border-left-color: #ffc890; }
+.meet.danger .ms { color: #ff8a7a; }
+html.text-large .meet p { font-size: 14.5px; }
+/* табличка места */
+.zone-banner { position: absolute; left: 50%; top: calc(8px + var(--safe-t, 0px)); transform: translate(-50%, -8px); width: min(60vw, 460px); text-align: center; pointer-events: none; opacity: 0; transition: opacity .8s, transform .8s; z-index: 5; }
+.zone-banner.on { opacity: 1; transform: translate(-50%, 0); }
+.zone-banner b { display: block; font-family: 'Cormorant SC', serif; font-size: clamp(22px, 4.6vw, 32px); color: #e8f6ff; letter-spacing: 0.08em; text-shadow: 0 2px 12px rgba(0,0,0,0.7); }
+.zone-banner span { display: block; font-size: 13px; color: #cfe6f0; text-shadow: 0 1px 3px #000; line-height: 1.3; }
+.zone-banner span:empty { display: none; }
+/* стрелка к первой еде */
+.threat-arrow.food::before { border-bottom-color: #8affb0; filter: drop-shadow(0 0 10px rgba(120,255,170,0.9)); }
+/* «Ранее…» */
+.recap { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at center, rgba(4,12,18,0.82), rgba(0,0,0,0.94)); transition: opacity .8s; }
+.recap.hidden { display: none; }
+.recap.out { opacity: 0; }
+.recap-in { width: min(86vw, 560px); text-align: center; color: var(--ink); }
+.recap-in small { display: block; font-family: 'Cormorant SC', serif; font-size: 30px; color: var(--gold); letter-spacing: 0.1em; margin-bottom: 10px; }
+.recap-in p { margin: 0 0 7px; font-size: 15px; line-height: 1.35; opacity: 0; transform: translateY(6px); transition: opacity .6s, transform .6s; }
+.recap-in p.on { opacity: 1; transform: none; }
+.recap-in p.now { margin-top: 14px; color: #ffe9b8; font-style: italic; }
+.recap-in i { display: block; margin-top: 16px; font-size: 12px; color: var(--ink-dim); }
+.book-entry.unseen h3 { color: var(--ink-dim); }
+
+.hint.low { top: 36%; max-width: min(48vw, 380px); }
+.book-entry.unseen { padding-top: 6px; padding-bottom: 6px; opacity: 0.6; }
+.book-entry.unseen h3 { font-size: 15px; margin: 0; }

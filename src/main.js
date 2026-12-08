@@ -42,7 +42,7 @@ function setLoad(p, note) { $('loadFill').style.width = Math.round(p * 100) + '%
 
 async function boot() {
   setLoad(0.1, 'Мир пробуждается…');
-  const [mutationsData, creaturesData, lines, traitsData, k00, lines2, lines3, seaMutData, lines4] = await Promise.all(['data/mutations.json', 'data/creatures.json', 'data/lines/ep01.json', 'data/traits.json', 'data/cutscenes/k00.json', 'data/lines/ep02.json', 'data/lines/ep03.json', 'data/sea_mutations.json', 'data/lines/ep04.json'].map((u) => fetch(u).then((r) => r.json())));
+  const [mutationsData, creaturesData, lines, traitsData, k00, lines2, lines3, seaMutData, lines4, bestiary] = await Promise.all(['data/mutations.json', 'data/creatures.json', 'data/lines/ep01.json', 'data/traits.json', 'data/cutscenes/k00.json', 'data/lines/ep02.json', 'data/lines/ep03.json', 'data/sea_mutations.json', 'data/lines/ep04.json', 'data/bestiary.json'].map((u) => fetch(u).then((r) => r.json())));
   const book = new MutationBook(mutationsData);
 
   const qualityName = store.get('quality', pickDefaultQuality());
@@ -95,7 +95,7 @@ async function boot() {
   const shadow = new Prologue(k00, renderer, audio);
   const cutscenes = new Cutscenes({ scene, camera, player, cradle, effects, audio, cine, renderer });
   const ep2 = new Episode2({ scene, eco: ecosystem, effects, food, cradle, hud, audio, bubbles, lines: lines2, rng, hooks: { scaleFound: () => playScaleVision(), climax: () => playEnding2() } });
-  const sea = new SeaGame({ renderer, camera, input, hud, audio, quality: QUALITY[qualityName], broodLines: lines4.brood, houseLines: lines4.houses, hooks: { offerMutation: () => offerSeaMutation() } });
+  const sea = new SeaGame({ renderer, camera, input, hud, audio, quality: QUALITY[qualityName], broodLines: lines4.brood, houseLines: lines4.houses, bestiary, hooks: { offerMutation: () => offerSeaMutation() } });
   const seaStory = new SeaStory({ sea, cine, audio, hud, lines: lines4, blocked: () => S.choosing || S.paused || S.mode !== 'play', onEpisodeDone: () => playEnding4() });
   const minimap = new Minimap($('minimap'), $('threatArrow'), $('dangerVignette'));
   const ep3 = new Episode3({ scene, eco: ecosystem, effects, cradle, hud, audio, bubbles, lines: lines3, rng, camera, houses: ep2.houses, hooks: { climax: () => playEnding3() } });
@@ -624,6 +624,7 @@ async function boot() {
     hud.show(true);
     $('btnHouses').classList.remove('hidden');
     $('btnHouses').textContent = 'Дома моря';
+    $('btnBestiary').classList.remove('hidden');
     $('genLabel').textContent = `Поколение ${L.generation} · ${L.seaForm || 'Род'}`;
     const intro = () => {
       setTimeout(() => hud.toast('Эпоха II · Безбрежье', 3.5), 600);
@@ -635,6 +636,7 @@ async function boot() {
     };
     // К-06 «Новое тело» — один раз, при первом входе в море
     if (!L.era2.k06) seaStory.k06().then(intro);
+    else if (L.era2.recap) { S.mode = 'recap'; showRecap(L.era2.recap).then(() => { S.mode = 'fadeIn'; S.fadeT = 0; intro(); }); }
     else intro();
   }
 
@@ -718,6 +720,7 @@ async function boot() {
   async function seaDeath() {
     S.dying = 0;
     const L = player.lineage, e = L.era2, p = sea.p, H = lines4.hall;
+    const news = [...(e.news || [])];
     // старшие наследники — первыми: им легче начать жизнь
     const heirs = rng.shuffle(sea.brood.survivors()).sort((a, b) => b.stage - a.stage).slice(0, 4);
     const firstHall = !e.hallSeen;
@@ -799,7 +802,17 @@ async function boot() {
     L.generation++;
     e.trait = picked?.trait?.id || null;
     // наследница начинает там, где вылупилась; родственница — на отмели
+    // «Ранее…»: что случилось в прошлой жизни и кем ты вернулась
+    const stageName = picked ? (picked.egg ? 'икринка' : ['малёк', 'подросток', 'молодая рыба'][picked.stage]) : null;
+    const left = heirs.length - (picked ? 1 : 0);
+    e.recap = [
+      `Поколение ${L.generation - 1} · ${L.seaForm || 'Рыба'}. ${cause}.`,
+      ...news.slice(-5),
+      sea.stats.clutches ? `Кладок: ${sea.stats.clutches}. Выжило мальков: ${fryN}.` : 'Икры она не оставила.',
+      '@' + (picked ? `Теперь ты — ${stageName}${picked.trait ? ', ' + picked.trait.name.toLowerCase() : ''}.${left > 0 ? ' Рядом твои братья и сёстры — береги их.' : ''}` : 'Теперь ты — дальняя родственница с отмели.'),
+    ];
     sea.start(L, L.seaKey, picked ? picked.pos : null, picked);
+    await showRecap(e.recap, true);
     S.mode = 'play';
     hud.show(true);
     $('genLabel').textContent = `Поколение ${L.generation} · ${L.seaForm || 'Род'}`;
@@ -928,6 +941,49 @@ async function boot() {
     }
     $('housesPanel').classList.remove('hidden');
   });
+  // «Ранее…» — короткая хроника прошлой жизни в начале новой
+  function showRecap(list, dark) {
+    return new Promise((res) => {
+      const box = $('recap'), out = $('recapLines');
+      out.innerHTML = '';
+      for (const t of list) {
+        const p = document.createElement('p');
+        if (t[0] === '@') { p.className = 'now'; p.textContent = t.slice(1); } else p.textContent = t;
+        out.appendChild(p);
+      }
+      box.classList.remove('hidden', 'out');
+      const ps = [...out.children];
+      ps.forEach((p, i) => setTimeout(() => p.classList.add('on'), 400 + i * 550));
+      let done = false;
+      const close = () => {
+        if (done) return; done = true;
+        box.classList.add('out');
+        setTimeout(() => { box.classList.add('hidden'); res(); }, 800);
+      };
+      setTimeout(() => box.addEventListener('pointerdown', close, { once: true }), 600);
+      setTimeout(close, 2600 + ps.length * 1300);
+    });
+  }
+
+  // Бестиарий моря: кого встречал род
+  $('btnBestiary').addEventListener('click', () => {
+    audio.click();
+    const list = $('bestiaryList'), seen = player.lineage.era2?.seen || {};
+    list.innerHTML = '';
+    for (const b of bestiary) {
+      const d = document.createElement('div');
+      const ok = seen[b.id];
+      d.className = 'book-entry' + (ok ? '' : ' unseen');
+      const h = document.createElement('h3');
+      h.textContent = ok ? `${b.name}${b.size !== '—' ? ' · размер ' + b.size : ''}` : '??? — ещё не встречали';
+      d.appendChild(h);
+      if (ok) for (const t of [b.look, b.why, 'Как быть: ' + b.how]) { const q = document.createElement('p'); q.textContent = t; d.appendChild(q); }
+      list.appendChild(d);
+    }
+    $('bestiaryPanel').classList.remove('hidden');
+  });
+  $('btnBestiaryClose').addEventListener('click', () => { audio.click(); $('bestiaryPanel').classList.add('hidden'); });
+
   // Дома моря: каждый идёт своим путём и в своём темпе
   function showSeaHouses(listEl) {
     $('housesTitle').textContent = 'Дома моря';
@@ -1194,6 +1250,7 @@ async function boot() {
       render();
       return;
     }
+    if (S.mode === 'recap') return; // «Ранее…» поверх тёмного экрана
     if (sea.active && (S.mode === 'play' || S.mode === 'fadeIn')) { seaTick(dt, wdt); return; }
     if (S.mode === 'title') {
       titleT += dt;

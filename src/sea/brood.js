@@ -130,6 +130,7 @@ export class Brood {
     const g = this.g, p = g.p, L = this.lines;
     if (this.clutches.length >= 3) this.removeClutch(this.clutches[0]);
     g.stats.clutches++;
+    g.news(inVictim ? 'Отложила икру в тело жертвы' : 'Отложила икру');
     const n = 3 + Math.floor(g.rng.float(0, 2.99)) + (p.size >= 3 ? 1 : 0) + (g.L.extraFry || 0);
     const pos = new THREE.Vector3(at.x, g.world.heightAt(at.x, at.z), at.z);
     const eggs = buildEggs(g.rng, 26);
@@ -285,6 +286,7 @@ export class Brood {
       g.hud.toast(m.stage === 1 ? this.lines.grewJuv : this.lines.grewYoung, 2.4);
       g.audio.grow?.();
     }
+    g.news(m.stage === 1 ? 'Малёк подрос до подростка' : 'Подросток стал молодой рыбой');
     if (m.stage === 1 && !g.lineage.era2.saidJuv) { g.lineage.era2.saidJuv = true; g.hud.showHint(this.lines.juvHint, 8); }
   }
 
@@ -329,6 +331,7 @@ export class Brood {
             if (foe.pack.fryHit >= 5 && foe.pack.flee <= 0) {
               foe.pack.fryHit = 0; foe.pack.flee = 8; foe.pack.raid = null;
               if (g.p.pos.distanceTo(c.pos) < 50) g.hud.toast(this.lines.drove, 2.6);
+              g.news(this.lines.drove);
             }
             g.effects.burst(foe.pos, '#ffb0a0', 5, 1.4, 0.25);
             if (!c.saidDefend && g.p.pos.distanceTo(m.pos) < 30) { c.saidDefend = true; g.hud.toast(this.lines.defend, 2.4); }
@@ -407,6 +410,7 @@ export class Brood {
             if (pk.raidEaten >= 2) { pk.raidEaten = 0; pk.raid = null; pk.mode = 'roam'; pk.rest = 20; if (pk.c.distanceTo(p.pos) < 60) g.hud.toast(this.lines.packFed, 2.6); }
             const dP = p.pos.distanceTo(c.pos);
             if (dP < 60) g.hud.toast(m.stage === 0 ? this.lines.eatenFry : this.lines.eatenJuv, 2);
+            g.news(m.stage === 0 ? this.lines.eatenFry : this.lines.eatenJuv);
           }
           break;
         }
