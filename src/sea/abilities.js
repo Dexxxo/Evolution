@@ -210,7 +210,7 @@ export class Abilities {
         p.heading = (o.heading || 0) - Math.PI / 2;
         g.fish.state.bite = Math.max(g.fish.state.bite, 0.7);
         const L = g.L;
-        const killed = g.strike(e.kind, o, 6 * dt * (L.acidspit ? 1.6 : 1));
+        const killed = g.strike(e.kind, o, 6 * dt * (L.acidspit ? 1.6 : 1), { drain: true });
         p.shell = Math.min(p.shellMax, p.shell + 4 * dt * (L.leech ? 2 : 1));
         p.satiety = Math.min(100, p.satiety + 5 * dt);
         if (Math.random() < dt * 6) g.effects.burst(p.pos, L.acidspit ? '#d8ff4a' : '#ff7a8a', 2, 1, 0.3);

@@ -128,11 +128,22 @@ export class SeaHouses {
   }
 
   // укус игрока по рыбе Дома: Дом это запомнит
-  damage(m, n) {
+  damage(m, n, byOther) {
     const g = this.g;
     if (!m.alive) return;
     m.hp -= n;
     m.f.state.hurt = 1;
+    if (byOther) {
+      // съедена Тенью: Дом скорбит, но на род не сердится
+      if (m.hp <= 0) {
+        m.alive = false; m.t = 90; m.f.object.visible = false;
+        const d = LOOK[m.key], body = new FishBody(d.form, { ...d.colors });
+        body.setScale(d.scale); g.world.scene.add(body.object);
+        g.fauna?.addCorpse(body, m.pos, 3, 45);
+        if (m.pos.distanceTo(g.p.pos) < 40) g.say(this.lines.title[m.key], SEA_HOUSE_COLOR[m.key], 'Тень забрала нашу!');
+      }
+      return;
+    }
     const first = !m.hit;
     m.hit = true;
     if (!this.hostile(m)) {
@@ -145,6 +156,10 @@ export class SeaHouses {
     if (m.hp <= 0) {
       m.alive = false; m.t = 90; m.f.object.visible = false; m.hit = false;
       this.change(m.key, -15);
+      g.lineage.era2.blood = (g.lineage.era2.blood || 0) + 2;
+      const d = LOOK[m.key], body = new FishBody(d.form, { ...d.colors });
+      body.setScale(d.scale); g.world.scene.add(body.object);
+      g.fauna?.addCorpse(body, m.pos, 3, 45);
       g.effects.burst(m.pos, SEA_HOUSE_COLOR[m.key], 20, 3, 0.5);
       g.eat({ sat: 20, dna: 12, grow: 14 });
       g.hud.toast(`${this.lines.title[m.key]} запомнит это`, 2.6);

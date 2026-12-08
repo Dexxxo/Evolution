@@ -8,6 +8,12 @@ import { SeaLife } from './seaLife.js';
 import { Brood, traitById } from './brood.js';
 import { SeaHouses } from './seaHouses.js';
 import { Abilities, ABILITY } from './abilities.js';
+import { Shadows } from './predators.js';
+import { Fauna } from './fauna.js';
+import { TargetUi } from './targetUi.js';
+
+// размер Домов в море (их эволюция идёт своим темпом)
+const HOUSE_SIZE = { tzarra: 5, silve: 3, garr: 3, ardan: 2, morg: 3 };
 
 // Эпоха II, шаг 1: игрок-рыба в открытом море. Движение как в MOBA, атака-укус, рывок,
 // еда (планктон и косяки мелкой рыбы), рост, хищные Тени. Состояние рода — в lineage.era2.
@@ -52,12 +58,15 @@ export class SeaGame {
       this.effects = new Effects(this.world.scene);
       this.buildFood();
       this.buildSchools();
-      this.buildShadows();
+      this.predators = new Shadows(this);
       this.life = new SeaLife(this);
       this.packs = this.life.packs;
       this.brood = new Brood(this, this.broodLines);
       this.houses = new SeaHouses(this, this.houseLines);
+      this.fauna = new Fauna(this);
+      this.tui = new TargetUi(this);
     }
+    this.predators.build();
     this.brood.reset();
     this.houses.reset();
     this.stats = { eaten: 0, clutches: 0 };
@@ -75,6 +84,25 @@ export class SeaGame {
     this.renderer.view(this.world.scene, this.camera.cam);
     this.camera.snap(this.p.pos);
     this.active = true;
+  }
+
+  get shadows() { return this.predators ? this.predators.list : []; }
+
+  // размер существа (1–10): решает, кто кого может ранить
+  sizeOf(kind, o) {
+    if (o && o.size) return o.size;
+    if (kind === 'fish' || kind === 'crab') return 1;
+    if (kind === 'jelly') return 2;
+    if (kind === 'pack') return o.leader ? 3 : 2;
+    if (kind === 'house') return HOUSE_SIZE[o.key] || 2;
+    if (kind === 'shadow') return 6;
+    return 1;
+  }
+
+  // множитель урона по размеру: мелкий почти не ранит гиганта
+  sizeFactor(kind, o) {
+    const diff = this.sizeOf(kind, o) - this.p.size;
+    return diff <= -1 ? 1.5 : diff === 0 ? 1 : diff === 1 ? 0.5 : 0.05;
   }
 
   computeStats() {
@@ -203,19 +231,6 @@ export class SeaGame {
   }
 
   // ---------- хищные Тени открытой воды ----------
-  buildShadows() {
-    this.shadows = [];
-    for (let i = 0; i < 3; i++) {
-      const f = new FishBody('hunter', { top: '#141c26', belly: '#4a5660', stripe: '#8a2a2a', fin: '#202a34' });
-      f.setScale(2.6);
-      const a = this.rng.float(0, 6.28);
-      const pos = new THREE.Vector3(Math.cos(a) * 110, 0, Math.sin(a) * 80 - 20);
-      pos.y = this.world.heightAt(pos.x, pos.z) + 9;
-      this.world.scene.add(f.object);
-      this.shadows.push({ f, pos, vel: new THREE.Vector3(), heading: a, wander: pos.clone(), cd: 0, chasing: false, hp: 60, hpMax: 60, kind: 'shadow' });
-    }
-  }
-
   // ---------- кадр ----------
   update(dt, move, actions) {
     const p = this.p, W = this.world;
@@ -287,9 +302,10 @@ export class SeaGame {
     this.fish.update(dt, p.vel.length() / p.speed, p.turn || 0);
     this.updateFood(dt);
     this.updateSchools(dt);
-    this.updateShadows(dt);
+    this.predators.update(dt);
     this.life.update(dt);
     this.houses.update(dt);
+    this.fauna.update(dt);
     if (actions.divide) this.brood.lay();
     this.brood.update(dt);
     W.update(dt, p.pos);
@@ -301,6 +317,7 @@ export class SeaGame {
     this.camera.pitch = 0.62; // ниже, чем у клетки: видно рыбу сбоку
     this.camera.update(dt, p.pos, p.vel);
     this.input.plane.constant = -p.pos.y;
+    this.tui.update();
   }
 
   // реплика рыбы Дома над морем
@@ -390,7 +407,7 @@ export class SeaGame {
   }
 
   // урон по любой цели (умения, бросок): true — цель погибла
-  strike(kind, o, dmg) {
+  strike(kind, o, dmg, opts) {
     const p = this.p;
     if (kind === 'fish') {
       if (!o.alive) return true;
@@ -401,19 +418,26 @@ export class SeaGame {
       return true;
     }
     if (kind !== 'fish') dmg *= this.dmgMul(o, false);
+    if (kind !== 'fish' && kind !== 'corpse' && kind !== 'jelly') {
+      let k = this.sizeFactor(kind, o);
+      // Тень: жабры открыты, пока оглушена или разворачивается после промаха
+      if (kind === 'shadow' && this.predators.vulnerable(o)) { k = Math.max(k, 1); if (!this.saidGills) { this.saidGills = true; this.hud.showHint('Жабры открыты! Пока Тень оглушена или разворачивается после промаха, укус бьёт в полную силу', 6); } }
+      if (opts?.drain) k = Math.max(k, 0.4);
+      if (k < 0.1 && (this.saidBig || 0) < this.world.time) { this.saidBig = this.world.time + 15; this.hud.toast('Слишком крупная — беги', 1.8); }
+      dmg *= k;
+      if (dmg > 2) this.fauna.bleed(o.pos, 0.7);
+    }
+    if (kind === 'crab' || kind === 'puffer' || kind === 'moray' || kind === 'corpse') return this.fauna.strike(kind, o, dmg);
     if (kind === 'pack') { this.life.damage(o, dmg); return !o.alive; }
     if (kind === 'house') { this.houses.damage(o, dmg); return !o.alive; }
     if (kind === 'shadow') {
-      o.hp -= dmg; o.f.state.hurt = 1; o.angry = 10;
+      o.hp -= dmg; o.f.state.hurt = 1; o.angry = 15;
       if (o.hp <= 0) {
-        this.eat({ sat: 40, dna: 25, grow: 30 });
-        this.hud.toast('Тень повержена', 2.4);
-        this.effects.burst(o.pos, '#ff9a8a', 24, 3.5, 0.5);
-        o.hp = 60; o.stun = 0;
-        const ang = this.rng.float(0, 6.28);
-        o.pos.set(Math.cos(ang) * 180, 0, Math.sin(ang) * 120 - 40);
-        o.pos.y = this.world.heightAt(o.pos.x, o.pos.z) + 9;
-        if (this.atk?.o === o) this.atk = null;
+        this.eat({ sat: 60, dna: 40, grow: 50 });
+        this.hud.toast('Тень повержена', 2.8);
+        this.effects.burst(o.pos, '#ff9a8a', 40, 4, 0.6);
+        this.lineage.era2.blood = (this.lineage.era2.blood || 0) + 3;
+        this.predators.killed(o);
         return true;
       }
       return false;
@@ -482,7 +506,7 @@ export class SeaGame {
       if (d < bd) { bd = d; best = { kind: 'fish', o: f }; }
     }
     for (const sh of this.shadows) { const d = sh.pos.distanceTo(p.pos) - 2 - (sh.chasing ? 4 : 0); if (d < bd) { bd = d; best = { kind: 'shadow', o: sh }; } }
-    for (const t of [...this.life.targets(), ...this.houses.targets()]) { const d = t.o.pos.distanceTo(p.pos) - t.bias; if (d < bd) { bd = d; best = { kind: t.o.kind, o: t.o }; } }
+    for (const t of [...this.life.targets(), ...this.houses.targets(), ...this.fauna.targets()]) { const d = t.o.pos.distanceTo(p.pos) - t.bias; if (d < bd) { bd = d; best = { kind: t.o.kind, o: t.o }; } }
     return best;
   }
 
@@ -494,7 +518,7 @@ export class SeaGame {
     const pos = a.o.pos;
     if (a.t <= 0 || (a.kind !== 'shadow' && !a.o.alive) || p.dead) { this.atk = null; return null; }
     const mouth = p.pos.clone().add(new THREE.Vector3(Math.sin(p.heading), 0, Math.cos(p.heading)).multiplyScalar(p.radius * 0.9));
-    const reach = (a.kind === 'shadow' ? 2.6 : a.kind === 'jelly' ? 0.4 + a.o.R * 0.9 : a.kind === 'pack' || a.kind === 'house' ? 1.1 : 0.6) + p.radius * 0.6;
+    const reach = (a.kind === 'shadow' ? 2.6 : a.kind === 'jelly' ? 0.4 + a.o.R * 0.9 : a.kind === 'pack' || a.kind === 'house' || a.kind === 'moray' ? 1.1 : a.kind === 'corpse' ? 1.4 : 0.6) + p.radius * 0.6;
     const d = Math.hypot(pos.x - mouth.x, pos.z - mouth.z);
     if (d < reach && p.biteCd <= 0) {
       p.biteCd = 0.5;
@@ -580,64 +604,6 @@ export class SeaGame {
     this.schoolMesh.instanceMatrix.needsUpdate = true;
   }
 
-  // Тени: патрулируют открытую воду, в риф и лес не заплывают, охотятся на мелких
-  updateShadows(dt) {
-    const p = this.p;
-    this.threat = null;
-    for (const sh of this.shadows) {
-      sh.cd = Math.max(0, sh.cd - dt);
-      sh.flee = Math.max(0, (sh.flee || 0) - dt);
-      sh.stun = Math.max(0, (sh.stun || 0) - dt);
-      if (this.L.whip && p.whipT > 0 && this.whipHit && !this.whipHit.has(sh) && sh.pos.distanceTo(p.pos) < 3.5) {
-        this.whipHit.add(sh); sh.hp -= 10; sh.f.state.hurt = 1; sh.flee = 2;
-        this.effects.burst(sh.pos, '#ffffff', 12, 3, 0.3);
-      }
-      if (sh.stun > 0) { sh.f.update(dt, 0, 0); continue; }
-      const zoneP = seaZoneAt(p.pos.x, p.pos.z);
-      const safe = zoneP === 'reef' || zoneP === 'kelp' || zoneP === 'shallows';
-      const dP = sh.pos.distanceTo(p.pos);
-      const was = sh.chasing;
-      const deep = this.L.deepvoice && (zoneP === 'abyss' || zoneP === 'bones');
-      sh.chasing = !p.dead && !this.cine && !safe && !deep && (p.size < 3 || sh.angry > 0) && dP < 26 * this.L.hidden && sh.flee <= 0;
-      if (sh.chasing && !was && this.L.keen) { this.hud.toast('Стая кричит: Тень!', 1.8); this.audio.tone?.(880, 0.2, 'square', 0.04, 0.7); }
-      sh.angry = Math.max(0, (sh.angry || 0) - dt);
-      let target;
-      if (sh.flee > 0) target = sh.pos.clone().add(sh.pos.clone().sub(p.pos).setY(0).normalize().multiplyScalar(10));
-      else if (sh.chasing) target = this.preyPos();
-      else {
-        if (sh.pos.distanceTo(sh.wander) < 6 || this.rng.chance(dt * 0.05)) {
-          for (let i = 0; i < 10; i++) { const a = this.rng.float(0, 6.28), r = this.rng.float(40, 190); const x = Math.cos(a) * r, z = Math.sin(a) * r; const zn = seaZoneAt(x, z); if (zn === 'open' || zn === 'abyss' || zn === 'bones') { sh.wander.set(x, 0, z); break; } }
-        }
-        target = sh.wander;
-      }
-      const want = Math.atan2(target.x - sh.pos.x, target.z - sh.pos.z);
-      let dd = want - sh.heading;
-      while (dd > Math.PI) dd -= Math.PI * 2; while (dd < -Math.PI) dd += Math.PI * 2;
-      sh.heading += Math.max(-dt * 2, Math.min(dt * 2, dd));
-      const sp = sh.chasing ? 7.4 : sh.flee > 0 ? 8 : 3.2;
-      sh.vel.set(Math.sin(sh.heading) * sp, 0, Math.cos(sh.heading) * sp);
-      sh.pos.addScaledVector(sh.vel, dt);
-      // не заходит в укрытия
-      const zn = seaZoneAt(sh.pos.x, sh.pos.z);
-      if (zn === 'reef' || zn === 'kelp' || zn === 'shallows') { sh.pos.addScaledVector(sh.vel, -dt * 1.5); sh.wander.set(0, 0, -60); sh.chasing = false; }
-      sh.pos.y += (this.world.heightAt(sh.pos.x, sh.pos.z) + 7 - sh.pos.y) * Math.min(1, dt);
-      sh.f.object.position.copy(sh.pos);
-      sh.f.object.rotation.y = sh.heading;
-      sh.f.update(dt, sp / 6, dd);
-      if (sh.chasing) {
-        if (!this.threat || dP < this.threat.dist) this.threat = { x: sh.pos.x, z: sh.pos.z, dist: dP, level: 0.5 };
-        if (dP < 2.4 + p.radius && sh.cd <= 0) {
-          sh.cd = 1.6; sh.f.state.bite = 1;
-          if (this.decoy && this.decoy.pos.distanceTo(sh.pos) < 4) { this.decoy.t = 0; sh.flee = 2; continue; }
-          this.hurt(12 * this.L.armor, 'Тень', sh);
-          this.effects.burst(p.pos, '#ff6a5a', 14, 3, 0.35);
-          sh.flee = this.L.acid || this.L.venom ? 4 : 1.2;
-          if (this.L.thorns) { sh.hp -= this.L.thorns; sh.f.state.hurt = 1; this.effects.burst(sh.pos, '#e8d0a0', 8, 2, 0.3); }
-        }
-      }
-    }
-  }
-
   minimap() {
     const Z = SEA.zones, p = this.p;
     const zones = [
@@ -651,8 +617,8 @@ export class SeaGame {
     const see = 60 * this.L.sight;
     const dots = this.shadows.filter((s) => s.pos.distanceTo(p.pos) < see).map((s) => ({ x: s.pos.x, z: s.pos.z, c: '#ff3a2a', r: 2.2, scale: 1.4, pulse: s.chasing, label: 'Тень' }));
     for (const s of this.schools) dots.push({ x: s.c.x, z: s.c.z, c: '#e8f2ff', r: 1.6, scale: 1 });
-    dots.push(...this.life.dots(see), ...this.houses.dots(see));
-    const marks = this.brood.marks();
+    dots.push(...this.life.dots(see), ...this.houses.dots(see), ...this.fauna.dots(see));
+    const marks = [...this.brood.marks(), ...this.fauna.marks()];
     if (!this.lineage.era2.k07) marks.push({ x: this.houses.tzarraSpot.x, z: this.houses.tzarraSpot.z, type: 'star', c: '#4fe08a' });
     return { R: SEA.radius, zones, player: p.pos, heading: p.heading, dots, marks, threat: this.threat };
   }

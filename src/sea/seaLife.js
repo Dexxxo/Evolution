@@ -230,15 +230,17 @@ export class SeaLife {
       const a = Math.atan2(-h.z, -h.x) + (k - 1) * 0.6;
       const home = new THREE.Vector3(h.x + Math.cos(a) * h.r * 0.8, 0, h.z + Math.sin(a) * h.r * 0.8);
       const members = [];
-      for (let i = 0; i < 4; i++) {
-        const f = new FishBody('hunter', { top: '#3a4450', belly: '#c4ccd2', stripe: '#141a20', fin: '#7a3a34', features: i === 0 ? ['teeth'] : [] });
-        f.setScale(0.78);
+      for (let i = 0; i < 5; i++) {
+        // вожак крупнее, темнее, с алым плавником-шрамом
+        const lead = i === 0;
+        const f = new FishBody('hunter', lead ? { top: '#22282e', belly: '#9aa4aa', stripe: '#d8d0c0', fin: '#b02a22', features: ['teeth', 'fangs'] } : { top: '#3a4450', belly: '#c4ccd2', stripe: '#141a20', fin: '#7a3a34' });
+        f.setScale(lead ? 1.05 : 0.78);
         const pos = home.clone().add(new THREE.Vector3(g.rng.float(-4, 4), 0, g.rng.float(-4, 4)));
         pos.y = g.world.heightAt(pos.x, pos.z) + 3.5;
         g.world.scene.add(f.object);
-        members.push({ f, pos, vel: new THREE.Vector3(), heading: g.rng.float(0, 6.28), hp: 16, hpMax: 16, alive: true, t: 0, state: 'form', st: 0, i, kind: 'pack' });
+        members.push({ f, pos, vel: new THREE.Vector3(), heading: g.rng.float(0, 6.28), hp: lead ? 34 : 16, hpMax: lead ? 34 : 16, size: lead ? 3 : 2, leader: lead, alive: true, t: 0, state: 'form', st: 0, i, kind: 'pack' });
       }
-      return { home, c: home.clone(), wander: home.clone(), members, mode: 'roam', orbitA: 0, dartCd: 1.5, flee: 0, angry: 0, rest: 0 };
+      return { home, c: home.clone(), wander: home.clone(), members, mode: 'roam', orbitA: 0, dartCd: 1.5, flee: 0, angry: 0, rest: 0, hunger: g.rng.float(0.2, 0.6) };
     });
     for (const pk of this.packs) for (const m of pk.members) m.pack = pk;
   }
@@ -255,6 +257,13 @@ export class SeaLife {
       if (alive.length) { pk.c.set(0, 0, 0); for (const m of alive) pk.c.add(m.pos); pk.c.multiplyScalar(1 / alive.length); }
       const dP = Math.hypot(pk.c.x - p.pos.x, pk.c.z - p.pos.z);
       const fromHome = Math.hypot(pk.c.x - pk.home.x, pk.c.z - pk.home.z);
+      // голод растёт; рядом Тень — свора разбегается
+      pk.hunger = Math.min(1, pk.hunger + dt * 0.008);
+      if (pk.flee <= 0 && g.shadows.some((sh) => sh.pos.distanceTo(pk.c) < 18)) pk.flee = 4;
+      const blood = g.fauna?.bloodNear(p.pos, 30);
+      const weak = p.shell < p.shellMax * 0.5 || !!blood;
+      // нападает на игрока: на мелкого, если злится, или если голодна и чует кровь
+      const wantPlayer = p.size < 3 || pk.angry > 0 || (pk.hunger > 0.6 && weak);
       // выбор поведения
       if (pk.flee > 0) { pk.mode = 'flee'; pk.raid = null; }
       else if (pk.mode === 'raid') {
@@ -266,13 +275,20 @@ export class SeaLife {
           else { pk.mode = 'hunt'; pk.angry = 10; pk.dartCd = 1.2; }
         }
       } else if (pk.mode === 'hunt') {
-        if (p.dead || zoneP === 'shallows' || alive.length < 2 || fromHome > 95 || dP > 34 || (p.size >= 3 && pk.angry <= 0)) {
+        if (p.dead || zoneP === 'shallows' || alive.length < 2 || fromHome > 95 || dP > 34 || !wantPlayer) {
           pk.mode = 'roam'; pk.rest = 8;
           if (alive.length < 2 && !p.dead) { pk.flee = 6; pk.mode = 'flee'; }
         }
       } else {
-        pk.mode = 'roam';
-        if (!p.dead && !g.cine && pk.rest <= 0 && zoneP !== 'shallows' && alive.length >= 2 && dP < 22 * L.hidden && (p.size < 3 || pk.angry > 0)) {
+        if (pk.mode !== 'feed') pk.mode = 'roam';
+        // голодная свора охотится на косяк — это видно со стороны
+        if (pk.mode === 'roam' && pk.hunger > 0.5) {
+          let best = null, bd = 70;
+          for (const s of g.schools) { if (!s.fish.some((f) => f.alive)) continue; const d = s.c.distanceTo(pk.c); if (d < bd) { bd = d; best = s; } }
+          if (best) { pk.mode = 'feed'; pk.school = best; }
+        }
+        if (pk.mode === 'feed' && (pk.hunger < 0.15 || !pk.school || !pk.school.fish.some((f) => f.alive))) { pk.mode = 'roam'; pk.school = null; }
+        if (!p.dead && !g.cine && pk.rest <= 0 && zoneP !== 'shallows' && alive.length >= 2 && dP < (blood ? 30 : 22) * L.hidden && wantPlayer) {
           pk.mode = 'hunt'; pk.dartCd = 1.6;
           if (!g.saidPack) { g.saidPack = true; g.hud.showHint('Свора! Мелкие хищники окружают и кидаются по одному — у того, кто бросается, открыта пасть. Кусай его в ответ или уходи на отмель', 8); }
         }
@@ -280,7 +296,7 @@ export class SeaLife {
       // возрождение погибших, когда игрок далеко
       for (const m of pk.members) if (!m.alive) {
         m.t -= dt;
-        if (m.t <= 0 && dP > 45) { m.alive = true; m.hp = 16; m.f.object.visible = true; m.pos.copy(pk.home); m.pos.y = g.world.heightAt(m.pos.x, m.pos.z) + 3.5; m.state = 'form'; }
+        if (m.t <= 0 && dP > 45) { m.alive = true; m.hp = m.hpMax; m.f.object.visible = true; m.pos.copy(pk.home); m.pos.y = g.world.heightAt(m.pos.x, m.pos.z) + 3.5; m.state = 'form'; }
       }
       // бросок: по одному
       if (pk.mode === 'hunt') {
@@ -334,6 +350,17 @@ export class SeaLife {
         if (m.state === 'back' && m.st <= 0) m.state = 'form';
         if (m.state === 'hold') { target = p.pos; sp = 1.5; } else { target = slot; sp = m.state === 'back' ? 9.5 : 8.6; }
       }
+    } else if (pk.mode === 'feed' && pk.school) {
+      // врезается в косяк и хватает рыбок
+      let fish = null, bd = 99;
+      for (const f of pk.school.fish) if (f.alive) { const d = f.pos.distanceTo(m.pos); if (d < bd) { bd = d; fish = f; } }
+      target = fish ? fish.pos : pk.school.c; sp = 9; ty = (fish ? fish.pos.y : floor + 4); m.state = 'form';
+      if (fish && bd < 1.4) {
+        fish.alive = false; fish.t = 30; m.f.state.bite = 1;
+        pk.hunger = Math.max(0, pk.hunger - 0.12);
+        g.effects.burst(fish.pos, '#ffe0c0', 6, 1.5, 0.3);
+        pk.school.flee = 1.5;
+      }
     } else if (pk.mode === 'raid') {
       const a = (k / n) * Math.PI * 2 + g.world.time * 0.6;
       const rc = pk.raid.pos;
@@ -374,17 +401,31 @@ export class SeaLife {
   }
 
   // укус игрока по члену своры
-  damage(m, n) {
+  // byOther — убита не игроком (Тенью): без награды и злости
+  damage(m, n, byOther) {
     const g = this.g;
     if (!m.alive) return;
     m.hp -= n;
     m.f.state.hurt = 1;
-    m.pack.angry = 12;
+    if (!byOther) m.pack.angry = 12;
     if (m.state === 'dart' || m.state === 'hold') { m.state = 'back'; m.st = 0.8; }
     if (m.hp <= 0) {
-      m.alive = false; m.t = 35; m.f.object.visible = false;
+      m.alive = false; m.t = m.leader ? 70 : 35; m.f.object.visible = false;
       g.effects.burst(m.pos, '#ff9a8a', 18, 3, 0.4);
-      g.eat({ sat: 14, dna: 8, grow: 10 });
+      // тело тонет — его доедят крабы
+      const body = new FishBody('hunter', m.leader ? { top: '#22282e', belly: '#9aa4aa', stripe: '#d8d0c0', fin: '#b02a22' } : { top: '#3a4450', belly: '#c4ccd2', stripe: '#141a20', fin: '#7a3a34' });
+      body.setScale(m.leader ? 1.05 : 0.78);
+      g.world.scene.add(body.object);
+      g.fauna?.addCorpse(body, m.pos, m.leader ? 3 : 2, 40);
+      if (!byOther) {
+        g.eat({ sat: m.leader ? 22 : 14, dna: m.leader ? 14 : 8, grow: m.leader ? 16 : 10 });
+        g.lineage.era2.blood = (g.lineage.era2.blood || 0) + 1;
+      }
+      // без вожака свора разбегается
+      if (m.leader) {
+        m.pack.flee = 15; m.pack.raid = null;
+        if (!byOther) g.hud.toast('Вожак убит — свора разбегается', 2.4);
+      }
     }
   }
 
