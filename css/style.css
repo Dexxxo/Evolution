@@ -346,3 +346,35 @@ html.text-large .cine-sub span { font-size: clamp(21px, 3vw, 32px); }
   .continue-note { margin: 0 !important; font-size: 12px !important; }
   .title-note { margin-top: 6px !important; }
 }
+
+/* ---------- управление как в MOBA (Mobile Legends) ---------- */
+.joy-base { display: none; position: absolute; left: calc(34px + var(--safe-l, 0px)); bottom: calc(30px + var(--safe-b)); top: auto; width: 132px; height: 132px; margin: 0;
+  border-radius: 50%; border: 1.5px solid rgba(127,247,255,0.28); background: radial-gradient(circle, rgba(127,247,255,0.07), rgba(4,22,26,0.3));
+  opacity: 0.55; transform: none; transition: opacity .2s; pointer-events: none; z-index: 6; }
+body.touch .joy-base { display: block; }
+.joy-base.on { opacity: 1; }
+.joy-knob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; opacity: 1;
+  border-radius: 50%; background: radial-gradient(circle at 40% 35%, rgba(255,255,255,0.75), rgba(127,247,255,0.38)); box-shadow: 0 0 18px rgba(127,247,255,0.5); }
+
+.skills { position: absolute; right: calc(16px + var(--safe-r)); bottom: calc(16px + var(--safe-b)); width: 206px; height: 184px; pointer-events: none; display: block; }
+.skills .tbtn, .skills .divide { position: absolute; pointer-events: auto; }
+.skills .tbtn { width: 66px; height: 66px; display: grid; }
+.skills .tbtn svg { width: 30px; height: 30px; }
+.skills #btnDash { right: 0; bottom: 0; width: 96px; height: 96px; }
+.skills #btnDash svg { width: 42px; height: 42px; }
+.skills #btnSuck { right: 110px; bottom: 6px; }
+.skills .divide { right: 84px; bottom: 102px; left: auto; width: 66px; height: 66px; opacity: 0.85; }
+.skills .divide.ready { opacity: 1; }
+.tbtn.hidden { display: grid !important; }
+.tbtn.locked { opacity: 0.32; filter: grayscale(1); }
+.tbtn .lock { display: none; position: absolute; inset: auto auto 4px auto; width: 12px; height: 10px; border: 2px solid var(--ink-dim); border-radius: 2px; }
+.tbtn.locked .lock { display: block; }
+.tbtn.locked .lock::before { content: ''; position: absolute; left: 1px; top: -8px; width: 6px; height: 6px; border: 2px solid var(--ink-dim); border-bottom: 0; border-radius: 5px 5px 0 0; }
+.skills .key { position: absolute; top: -3px; right: -3px; font: 600 11px/1 'Alegreya Sans', sans-serif; color: var(--ink); background: rgba(4,22,26,0.9);
+  border: 1px solid rgba(127,247,255,0.35); border-radius: 6px; padding: 3px 5px; }
+body.touch .skills .key { display: none; }
+body:not(.touch) .skills { transform: scale(0.78); transform-origin: right bottom; }
+@media (max-height: 520px) {
+  .skills { transform: scale(0.86); transform-origin: right bottom; }
+  .joy-base { width: 118px; height: 118px; bottom: calc(20px + var(--safe-b)); left: calc(26px + var(--safe-l, 0px)); }
+}

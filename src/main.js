@@ -56,6 +56,9 @@ async function boot() {
   const hud = new Hud();
   const input = new Input($('game'), { joyBase: $('joyBase'), joyKnob: $('joyKnob') });
   hud.touch = input.touch;
+  document.body.classList.toggle('touch', input.touch);
+  // метка «плыть сюда», как в Warcraft
+  input.on('moveTo', (pt) => { if (S.mode === 'play') effects.ring(new THREE.Vector3(pt.x, player.pos.y - 0.2, pt.z), '#8dffb0', 24, 1.4, 0.35); });
   const audio = new Audio();
   const settings = Object.assign({ volume: 0.8, music: 0.7, sfx: 0.8, text: 'normal', vibrate: true, skip: false }, store.get('settings', {}));
   const applySettings = () => {
@@ -220,7 +223,7 @@ async function boot() {
       return;
     }
     setTimeout(() => hud.toast('Колыбель', 3), 600);
-    setTimeout(() => hud.showHint(input.touch ? 'Веди пальцем по экрану, чтобы плыть' : 'Плыви: WASD или зажми мышь', 7), 2600);
+    setTimeout(() => hud.showHint(input.touch ? 'Джойстик внизу слева — плыви. Кнопки справа — умения' : 'Щёлкни мышью, куда плыть (или стрелки). Умения — Q, W, E', 7), 2600);
   }
 
   // ---------- еда ----------
@@ -262,9 +265,9 @@ async function boot() {
         effects.burst(player.pos, '#ffffff', 26, 4, 0.4, 1.2);
         const first = player.lineage.mutations.length === 1;
         if (first) setTimeout(() => hud.toast('«Вот оно. Перемена. Ты становишься кем-то.»', 4.5, true), 700);
-        if (m.id === 'dash') setTimeout(() => hud.showHint(input.touch ? 'Новая кнопка справа — рывок' : 'Пробел — рывок', 6), 900);
+        if (m.id === 'dash') setTimeout(() => hud.showHint(input.touch ? 'Большая кнопка справа — рывок' : 'Q или пробел — рывок', 6), 900);
         if (m.id === 'jaw') setTimeout(() => hud.showHint('С челюстью можно кусать клетки: плыви прямо на них', 6), 900);
-        if (m.id === 'sucker') setTimeout(() => hud.showHint(input.touch ? 'Кнопка присоски — прилипнуть к клетке крупнее себя' : 'Q — прилипнуть к клетке крупнее себя', 6), 900);
+        if (m.id === 'sucker') setTimeout(() => hud.showHint(input.touch ? 'Кнопка присоски — прилипнуть к клетке крупнее себя' : 'W — прилипнуть к клетке крупнее себя', 6), 900);
       });
     }, 450);
   }
@@ -918,7 +921,7 @@ async function boot() {
         if (director.flags.neighbors) log.sawNeighbors = true;
         if (player.shell < player.shellMax * 0.15 && player.lastHitBy) { if (log.lowSince < 0) log.lowSince = S.time; }
         else if (log.lowSince >= 0) { if (S.time - log.lowSince > 3) log.escapes++; log.lowSince = -1; }
-        if (player.reserve >= player.divideCost) onceHint('divide', input.touch ? 'Запас полон — нажми кнопку деления внизу, чтобы родить дочь' : 'Запас полон — нажми E или кнопку внизу, чтобы родить дочь', 7);
+        if (player.reserve >= player.divideCost) onceHint('divide', input.touch ? 'Запас полон — нажми кнопку деления справа, чтобы родить дочь' : 'Запас полон — нажми E, чтобы родить дочь', 7);
         if (player.dead && !S.dying && !S.lifeEnded) beginDeath();
       } else {
         player.body.update(0.0001, player.vel, 0);

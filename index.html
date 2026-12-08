@@ -69,18 +69,19 @@
     </svg>
     <div class="dna-label">ДНК</div>
   </div>
-  <button id="btnDivide" class="divide" aria-label="Разделиться">
-    <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" class="dv-bg"/><circle cx="50" cy="50" r="44" class="dv-fg" id="reserveRing"/></svg>
-    <span class="dv-icon"><i></i><i></i></span>
-    <em id="divideKey">E</em>
-  </button>
   <div class="daughters" id="daughters"></div>
   <div class="hint" id="hint"></div>
   <div class="toast" id="toast"></div>
-  <div class="touch-buttons" id="touchButtons">
-    <button id="btnSuck" class="tbtn hidden"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
-    <button id="btnDash" class="tbtn hidden"><svg viewBox="0 0 24 24"><path d="M4 12h11M11 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><em id="dashCd"></em></button>
+  <div class="skills" id="touchButtons">
+    <button id="btnDash" class="tbtn main locked" aria-label="Рывок"><svg viewBox="0 0 24 24"><path d="M4 12h11M11 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><em id="dashCd"></em><b class="key">Q</b><i class="lock"></i></button>
+    <button id="btnSuck" class="tbtn locked" aria-label="Присоска"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><b class="key">W</b><i class="lock"></i></button>
+  <button id="btnDivide" class="divide" aria-label="Разделиться">
+      <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" class="dv-bg"/><circle cx="50" cy="50" r="44" class="dv-fg" id="reserveRing"/></svg>
+      <span class="dv-icon"><i></i><i></i></span>
+      <b class="key" id="divideKey">E</b>
+    </button>
   </div>
+  <div id="joyBase" class="joy-base"><div id="joyKnob" class="joy-knob"></div></div>
 </div>
 <div id="rotate" class="rotate">
   <div class="rotate-phone"><i></i></div>
@@ -102,8 +103,6 @@
     <button class="btn-main ghost" id="btnEpMenu">В главное меню</button>
   </div>
 </div>
-<div id="joyBase" class="joy-base"></div>
-<div id="joyKnob" class="joy-knob"></div>
 
 <div id="cards" class="overlay hidden">
   <div class="cards-head">
