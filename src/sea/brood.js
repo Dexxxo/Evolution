@@ -93,12 +93,18 @@ export class Brood {
     if (p.size < 2) { g.hud.toast(L.young, 2.2); return; }
     const zn = seaZoneAt(p.pos.x, p.pos.z);
     if (zn !== 'reef' && zn !== 'kelp') { g.hud.toast(L.notHere, 2.6); return; }
-    if (this.clutches.length >= 3) this.removeClutch(this.clutches[0]);
     p.reserve = 0;
     p.satiety = Math.max(5, p.satiety - 15);
+    this.layAt(p.pos, false);
+  }
+
+  // кладка в точке: обычная (кнопка «Икра») или в теле жертвы (Яйцеклад угря)
+  layAt(at, inVictim) {
+    const g = this.g, p = g.p, L = this.lines;
+    if (this.clutches.length >= 3) this.removeClutch(this.clutches[0]);
     g.stats.clutches++;
-    const n = 3 + Math.floor(g.rng.float(0, 2.99)) + (p.size >= 3 ? 1 : 0);
-    const pos = new THREE.Vector3(p.pos.x, g.world.heightAt(p.pos.x, p.pos.z), p.pos.z);
+    const n = 3 + Math.floor(g.rng.float(0, 2.99)) + (p.size >= 3 ? 1 : 0) + (g.L.extraFry || 0);
+    const pos = new THREE.Vector3(at.x, g.world.heightAt(at.x, at.z), at.z);
     const eggs = buildEggs(g.rng, 26);
     const root = new THREE.Group();
     root.position.copy(pos);
@@ -109,7 +115,7 @@ export class Brood {
     g.effects.burst(pos.clone().setY(pos.y + 0.5), '#ffc890', 24, 2.5, 0.5);
     g.effects.ring(pos.clone().setY(pos.y + 0.2), '#ffd8a0', 30, 3, 0.6);
     g.audio.grow?.();
-    g.hud.showHint(L.laid, 6);
+    g.hud.showHint(inVictim ? 'Яйцеклад: икра отложена в тело жертвы' : L.laid, 6);
     this.raidCd = Math.max(this.raidCd, 30);
   }
 

@@ -171,6 +171,19 @@ export class FishBody {
     if (this.feat.has('liver')) { o.R *= 1.06; o.h *= 1.05; }
     if (this.feat.has('camo')) { o.top = '#4a5236'; o.stripe = '#7a6a3a'; }
     if (this.feat.has('electric')) o.stripe = '#6ad8ff';
+    // облик веток морского дерева
+    const F = this.feat;
+    if (F.has('ambush')) { o.top = '#5a5a3a'; o.stripe = '#2a2a1a'; o.belly = '#b8b08a'; }
+    if (F.has('bloodtrail')) o.stripe = '#d8302a';
+    if (F.has('darkskin')) { o.top = '#120e16'; o.belly = '#2e2434'; o.fin = '#1e1624'; o.stripe = '#4a3a5a'; }
+    if (F.has('rock')) { o.R *= 1.1; o.top = '#6a665a'; }
+    if (F.has('stonearmor')) o.top = '#3e3c38';
+    if (F.has('strangle')) o.R *= 1.18;
+    if (F.has('coldblood')) { o.top = '#2a5a8a'; o.stripe = '#bfefff'; }
+    if (F.has('iceskin')) o.fin = '#cff4ff';
+    if (F.has('blight')) o.stripe = '#a050e0';
+    if (F.has('bigschool')) o.stripe = '#ffe48a';
+    if (F.has('widejaw')) o.h *= 1.08;
     this.form = formKey;
     this.o = o;
     this.object = new THREE.Group();
@@ -217,7 +230,8 @@ export class FishBody {
     // хвост
     const tz = -L / 2 + R * 0.3;
     const ts = new THREE.Shape();
-    const H = R * (o.eel ? 1.4 : o.tail === 'fork' ? 2.4 : 1.6) * (this.feat.has('flagellum') ? 1.22 : 1);
+    const H = R * (o.eel ? 1.4 : o.tail === 'fork' ? 2.4 : 1.6) * (this.feat.has('flagellum') ? 1.22 : 1) * (this.feat.has('sickle') ? 1.45 : 1);
+    if (this.feat.has('sickle') && !o.eel) o.tail = 'fork';
     if (o.tail === 'fork') { ts.moveTo(0, 0); ts.quadraticCurveTo(-H * 0.5, H * 0.6, -H * 0.95, H * 1.05); ts.quadraticCurveTo(-H * 0.55, H * 0.15, -H * 0.5, 0); ts.quadraticCurveTo(-H * 0.55, -H * 0.15, -H * 0.95, -H * 1.05); ts.quadraticCurveTo(-H * 0.5, -H * 0.6, 0, 0); }
     else if (o.tail === 'round') { ts.moveTo(0, 0); ts.quadraticCurveTo(-H * 0.3, H * 0.75, -H * 0.85, H * 0.55); ts.quadraticCurveTo(-H * 1.1, 0, -H * 0.85, -H * 0.55); ts.quadraticCurveTo(-H * 0.3, -H * 0.75, 0, 0); }
     else if (o.tail === 'square') { ts.moveTo(0, 0); ts.lineTo(-H * 0.6, H * 0.8); ts.quadraticCurveTo(-H * 0.75, 0, -H * 0.6, -H * 0.8); ts.lineTo(0, 0); }
@@ -271,7 +285,7 @@ export class FishBody {
   buildHead() {
     const o = this.o;
     const eyeT = o.eel ? 0.035 : 0.12;
-    const er = Math.max(0.045, o.R * (this.form === 'flock' ? 0.36 : this.form === 'light' ? 0.18 : 0.24)) * (this.feat.has('eyespot') ? 1.4 : 1);
+    const er = Math.max(0.045, o.R * (this.form === 'flock' ? 0.36 : this.form === 'light' ? 0.18 : 0.24)) * (this.feat.has('eyespot') ? 1.4 : 1) * (this.feat.has('abysseye') ? 1.7 : 1);
     const white = new THREE.MeshPhysicalMaterial({ color: '#f4f0e0', roughness: 0.1, clearcoat: 1 });
     const pupil = new THREE.MeshPhysicalMaterial({ color: '#050608', roughness: 0.05, clearcoat: 1 });
     const iris = new THREE.MeshStandardMaterial({ color: this.form === 'light' ? '#ff5aa0' : '#e8b040', roughness: 0.3 });
@@ -314,8 +328,8 @@ export class FishBody {
     lip.scale.set(1.03, 1, 1);
     this.root.add(lip);
     if (!toothy) return;
-    const n = (big ? 8 : 6) + (this.feat.has('teeth') ? 4 : 0);
-    const len = R * (big ? 0.42 : this.feat.has('sharp_jaw') ? 0.3 : 0.2);
+    const n = (big ? 8 : 6) + (this.feat.has('teeth') || this.feat.has('grip') || this.feat.has('huntpack') ? 4 : 0);
+    const len = R * (big ? 0.42 : this.feat.has('sharp_jaw') || this.feat.has('fangs') ? 0.3 : 0.2) * (this.feat.has('fangs') ? 1.3 : 1);
     const tooth = new THREE.MeshStandardMaterial({ color: '#f4efe2', roughness: 0.3 });
     const geo = new THREE.ConeGeometry(len * 0.28, len, 5);
     for (let i = 0; i < n; i++) {
@@ -341,7 +355,7 @@ export class FishBody {
       // фонарь-приманка
       const stalk = new THREE.CatmullRomCurve3([this.surf(0.08, Math.PI / 2, 0.9), new THREE.Vector3(0, o.R * 1.9, o.L * 0.45), new THREE.Vector3(0, o.R * 2.1, o.L * 0.75)]);
       this.root.add(new THREE.Mesh(new THREE.TubeGeometry(stalk, 16, 0.02, 6), new THREE.MeshStandardMaterial({ color: '#5a2a4a', roughness: 0.5 })));
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color('#bff6ff').multiplyScalar(3) }));
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(this.feat.has('lure') ? 0.19 : 0.11, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color('#bff6ff').multiplyScalar(3) }));
       bulb.position.copy(stalk.getPoint(1));
       this.root.add(bulb);
       this.lure = bulb;
@@ -509,6 +523,71 @@ export class FishBody {
       d.position.set(0, -o.R * 0.35, o.L / 2 - 0.1); d.rotation.x = Math.PI / 2.4;
       this.root.add(d);
     }
+    // ---- органы морского дерева ----
+    if (f.has('fangs')) {
+      const mat = new THREE.MeshPhysicalMaterial({ color: '#fffaf0', roughness: 0.2, clearcoat: 1 });
+      for (const s of [-1, 1]) { const c = add(new THREE.ConeGeometry(o.R * 0.09, o.R * 0.85, 8), mat, new THREE.Vector3(s * o.R * 0.3 * o.w, -o.R * 0.12, o.L / 2 - 0.06)); c.rotation.x = Math.PI * 0.9; }
+    }
+    if (f.has('widejaw')) {
+      const pouch = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), new THREE.MeshPhysicalMaterial({ color: o.belly, roughness: 0.5, sheen: 0.5 }));
+      pouch.scale.set(o.R * 0.55 * o.w, o.R * 0.42, o.L * 0.13); pouch.position.set(0, -o.R * 0.55, o.L * 0.36);
+      this.root.add(pouch);
+    }
+    if (f.has('ambush')) {
+      const mat = new THREE.MeshStandardMaterial({ color: '#2a2a1a', roughness: 0.9 });
+      for (let i = 0; i < 14; i++) { const p = this.surf(0.15 + (i % 7) * 0.1, Math.PI / 2 + (i < 7 ? 0.5 : -0.5), 1.0); const m = add(new THREE.SphereGeometry(o.R * 0.08, 8, 6), mat, p); m.scale.y = 0.3; }
+    }
+    if (f.has('volley')) dots('#fffbe0', 10, -0.15, 1.0, 0.03);
+    if (f.has('decoy') && this.form === 'light') {
+      const stalk = new THREE.CatmullRomCurve3([this.surf(0.15, Math.PI / 2, 0.9), new THREE.Vector3(o.R * 0.5, o.R * 2.6, o.L * 0.2), new THREE.Vector3(o.R * 0.8, o.R * 2.8, o.L * 0.55)]);
+      this.root.add(new THREE.Mesh(new THREE.TubeGeometry(stalk, 14, 0.015, 5), new THREE.MeshStandardMaterial({ color: '#5a2a4a', roughness: 0.5 })));
+      const b2 = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffe8a0').multiplyScalar(3) }));
+      b2.position.copy(stalk.getPoint(1)); this.root.add(b2);
+    }
+    if (f.has('glowink')) {
+      const sac = new THREE.Mesh(new THREE.SphereGeometry(o.R * 0.32, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color('#5affe8').multiplyScalar(1.6) }));
+      sac.position.copy(this.surf(0.42, -Math.PI / 2, 0.85)); sac.scale.set(0.8, 0.7, 1.2); this.root.add(sac);
+    }
+    if (f.has('abysseye')) this.u.uGlow.value = Math.max(this.u.uGlow.value, 0.35);
+    const backCones = (color, n, len, emissive) => {
+      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.35, emissive: new THREE.Color(emissive || '#000000'), emissiveIntensity: emissive ? 0.6 : 0 });
+      for (let i = 0; i < n; i++) for (const a of [Math.PI / 2, 0.9, Math.PI - 0.9]) { const p = this.surf(0.22 + i * (0.5 / n), a, 0.97); add(new THREE.ConeGeometry(o.R * 0.06, o.R * len, 5), mat, p, p.clone().add(new THREE.Vector3(Math.cos(a), Math.sin(a), -0.3))); }
+    };
+    if (f.has('spikeshell')) backCones('#e8dcb8', 6, 0.55);
+    if (f.has('frost')) backCones('#e8fbff', 5, 0.45, '#6ad8ff');
+    if (f.has('ram')) {
+      const crest = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshPhysicalMaterial({ color: '#d8c8a0', roughness: 0.4, clearcoat: 0.6 }));
+      crest.scale.set(o.R * 0.75 * o.w, o.R * 0.5, o.R * 0.7); crest.position.copy(this.surf(0.08, Math.PI / 2, 0.75)); crest.rotation.x = -0.4;
+      this.root.add(crest);
+    }
+    if ((f.has('rock') || f.has('stonearmor')) && !f.has('plates')) {
+      const plate = new THREE.MeshPhysicalMaterial({ color: f.has('stonearmor') ? '#4a4844' : '#8a8676', roughness: 0.9 });
+      const geo = new THREE.IcosahedronGeometry(1, 0);
+      for (let i = 0; i < 8; i++) for (const a of [Math.PI / 2, 0.7, Math.PI - 0.7]) { const m = new THREE.Mesh(geo, plate); m.position.copy(this.surf(0.16 + i * 0.08, a, 0.95)); m.scale.set(o.R * 0.2, o.R * 0.1, o.R * 0.24); m.rotation.set(i, a, 0); this.root.add(m); }
+    }
+    if (f.has('leader')) {
+      const mat = new THREE.MeshStandardMaterial({ color: '#ffd24a', roughness: 0.3, emissive: new THREE.Color('#6a4a00'), emissiveIntensity: 0.6 });
+      for (let i = 0; i < 4; i++) { const p = this.surf(0.06 + i * 0.035, Math.PI / 2, 0.95); add(new THREE.ConeGeometry(o.R * 0.07, o.R * (0.7 - i * 0.1), 5), mat, p, p.clone().add(new THREE.Vector3(0, 1, -0.2))); }
+    }
+    if (f.has('glitter') || f.has('livingshield')) { this.bodyMat.iridescence = 1; this.bodyMat.iridescenceIOR = 2; this.bodyMat.clearcoat = 1; this.bodyMat.metalness = 0.35; }
+    if (f.has('keen')) { this.u.uPattern.value = 1; this.u.uGlow.value = Math.max(this.u.uGlow.value, 0.3); }
+    if (f.has('iceskin') || f.has('deepvoice')) {
+      const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(f.has('deepvoice') ? '#c08aff' : '#bff6ff').multiplyScalar(1.8) });
+      for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.01, o.R * 0.55, 0.015), mat); m.position.copy(this.surf(0.07 + i * 0.025, s > 0 ? -0.1 : Math.PI + 0.1, 1.0)); this.root.add(m); }
+    }
+    if (f.has('acidspit')) {
+      const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#d8ff4a').multiplyScalar(1.5) });
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; add(new THREE.SphereGeometry(o.R * 0.06, 8, 6), mat, new THREE.Vector3(Math.cos(a) * o.R * 0.3, Math.sin(a) * o.R * 0.3 - o.R * 0.1, o.L / 2 + 0.02)); }
+    }
+    if (f.has('puppet') || f.has('leech')) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(o.R * (f.has('puppet') ? 0.55 : 0.42), o.R * 0.09, 8, 24), new THREE.MeshPhysicalMaterial({ color: f.has('leech') ? '#c8283a' : '#a86a7a', roughness: 0.4 }));
+      ring.position.set(0, 0, o.L / 2 + 0.01); this.root.add(ring);
+    }
+    if (f.has('ovipositor')) {
+      const tube = new THREE.CatmullRomCurve3([this.surf(0.7, -Math.PI / 2, 0.9), new THREE.Vector3(0, -o.R * 1.1, -o.L * 0.3), new THREE.Vector3(0, -o.R * 1.4, -o.L * 0.4)]);
+      this.root.add(new THREE.Mesh(new THREE.TubeGeometry(tube, 12, o.R * 0.06, 6), new THREE.MeshStandardMaterial({ color: '#c89aa0', roughness: 0.5 })));
+    }
+    if (f.has('blight')) { dots('#b060ff', 9, 0.4, 0.99, 0.022); this.u.uGlow.value = Math.max(this.u.uGlow.value, 0.25); }
     if (f.has('cold') && this.form !== 'cold') {
       const frill = new THREE.MeshPhysicalMaterial({ color: '#bff6ff', roughness: 0.2, transparent: true, opacity: 0.7, clearcoat: 1 });
       for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; const p = this.surf(0.1, a, 1); add(new THREE.ConeGeometry(0.03, o.R * 0.9, 4), frill, p, p.clone().add(new THREE.Vector3(Math.cos(a), Math.sin(a), -0.8))); }

@@ -1,4 +1,5 @@
 // Мутации: правила выпадения и влияние на показатели.
+import { filterByPath, forkOffer, forkNote } from './paths.js';
 
 // Скрытые склонности рода (закон 3). Ключи совпадают с полем "aff" в data/mutations.json.
 export const AFFINITIES = ['predator', 'herbivore', 'parasite', 'strength', 'agility', 'endurance', 'light', 'mind', 'pack', 'coldblood', 'blight', 'roots'];
@@ -36,7 +37,17 @@ export class MutationBook {
 
   // Три карточки. Склонности влияют на шансы; хотя бы одна мирная.
   roll(owned, affinities, rng) {
-    const pool = this.available(owned);
+    // развилка пути рода идёт первой и целиком
+    const fork = forkOffer(owned, this.byId);
+    const mark = (m) => ({ ...m, fork: forkNote(m.id, owned) });
+    const pool = filterByPath(this.available(owned), owned);
+    if (fork) {
+      const picks = fork.map(mark);
+      // у паразита одна ветка: добираем обычными мутациями
+      const rest = pool.filter((m) => !fork.includes(m) && !m.fork);
+      while (picks.length < 3 && rest.length) picks.push(rest.splice(Math.floor(rng.float(0, rest.length - 0.001)), 1)[0]);
+      return picks;
+    }
     if (pool.length === 0) return [];
     const weight = (m) => {
       let w = m.circle === 2 ? 1.2 : 1;

@@ -1,3 +1,4 @@
+import { pathOf } from '../evolution/paths.js';
 import * as THREE from 'three';
 import { Devourer, DEV_R } from '../creatures/devourer.js';
 import { Creature } from '../creatures/creature.js';
@@ -349,6 +350,9 @@ const TEND = {
   agile: ['flagellum', 'dash'],
 };
 export function seaForm(lineage) {
+  // путь рода (развилки Колыбели) решает форму; старые сохранения — по склонностям
+  const path = pathOf(lineage.mutations);
+  if (path.form) return path.form;
   const score = {};
   for (const k of Object.keys(TEND)) score[k] = lineage.mutations.filter((m) => TEND[k].includes(m)).length;
   if (lineage.ep2?.events?.frozen) score.cold += 2;

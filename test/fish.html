@@ -18,7 +18,10 @@ const sun = new THREE.DirectionalLight('#fff4dc', 2.4); sun.position.set(3, 10, 
 const env = new THREE.PMREMGenerator(r.gl); scene.environment = env.fromScene(new (await import('../vendor/three.js')).Scene()).texture;
 r.setup(scene, cam);
 const fish = Object.keys(FORMS).map((k, i) => {
-  const f = new FishBody(k, { features: ['jaw', 'flagellum', 'glow', 'whip', 'venom', 'gills'] });
+  // ?treeA / ?treeB — вся ветка А или Б дерева формы; без флага — набор для проверки
+  const TREE = { hunter: [['fangs', 'sickle', 'bloodtrail'], ['widejaw', 'ambush', 'grip']], light: [['lure', 'volley', 'glowink'], ['darkskin', 'decoy', 'abysseye']], vital: [['plates', 'ram', 'venom'], ['spikeshell', 'rock', 'stonearmor']], flock: [['bigschool', 'huntpack', 'leader'], ['keen', 'livingshield', 'glitter']], cold: [['iceskin', 'strangle', 'frost'], ['electric', 'coldblood', 'deepvoice']], parasite: [['whip', 'puppet', 'blight'], ['acidspit', 'ovipositor', 'leech']] };
+  const q = location.search, br = q.includes('treeA') ? 0 : q.includes('treeB') ? 1 : -1;
+  const f = new FishBody(k, { features: br >= 0 ? ['jaw', 'flagellum', ...TREE[k][br]] : ['jaw', 'flagellum', 'glow', 'whip', 'venom', 'gills'] });
   f.object.position.set((i % 3 - 1) * 4.2, i < 3 ? 1.4 : -1.6, 0);
   f.object.rotation.y = Math.PI / 2 + 0.35;
   scene.add(f.object);

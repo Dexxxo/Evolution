@@ -236,7 +236,7 @@ export class SeaLife {
         const pos = home.clone().add(new THREE.Vector3(g.rng.float(-4, 4), 0, g.rng.float(-4, 4)));
         pos.y = g.world.heightAt(pos.x, pos.z) + 3.5;
         g.world.scene.add(f.object);
-        members.push({ f, pos, vel: new THREE.Vector3(), heading: g.rng.float(0, 6.28), hp: 16, alive: true, t: 0, state: 'form', st: 0, i, kind: 'pack' });
+        members.push({ f, pos, vel: new THREE.Vector3(), heading: g.rng.float(0, 6.28), hp: 16, hpMax: 16, alive: true, t: 0, state: 'form', st: 0, i, kind: 'pack' });
       }
       return { home, c: home.clone(), wander: home.clone(), members, mode: 'roam', orbitA: 0, dartCd: 1.5, flee: 0, angry: 0, rest: 0 };
     });
@@ -315,15 +315,16 @@ export class SeaLife {
     if (pk.mode === 'hunt') {
       const a = pk.orbitA + (k / n) * Math.PI * 2;
       const rO = 4.6 + p.radius;
-      const slot = new THREE.Vector3(p.pos.x + Math.cos(a) * rO, 0, p.pos.z + Math.sin(a) * rO);
+      const prey = g.preyPos();
+      const slot = new THREE.Vector3(prey.x + Math.cos(a) * rO, 0, prey.z + Math.sin(a) * rO);
       ty = p.pos.y;
       if (m.state === 'dart') {
-        target = p.pos; sp = 11.5;
+        target = prey; sp = 11.5;
         m.f.state.bite = Math.max(m.f.state.bite, 0.8); // открытая пасть — знак атаки
         const reach = 1.1 + p.radius;
         if (Math.hypot(m.pos.x - p.pos.x, m.pos.z - p.pos.z) < reach && !p.dead) {
           m.f.state.bite = 1;
-          g.hurt(5 * L.armor, 'Свора');
+          g.hurt(5 * L.armor, 'Свора', m);
           g.effects.burst(p.pos, '#ff6a5a', 10, 2.5, 0.3);
           if (L.thorns) { this.damage(m, L.thorns); g.effects.burst(m.pos, '#e8d0a0', 8, 2, 0.3); }
           m.state = 'hold'; m.st = 0.45; // вцепилась на миг — окно для ответного укуса

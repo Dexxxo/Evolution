@@ -65,12 +65,13 @@ export class MutationCards {
     this.clearBodies();
     options.forEach((m, i) => {
       const card = document.createElement('button');
-      card.className = 'card';
-      card.innerHTML = `<div class="preview"></div><span class="tag ${m.kind === 'fight' ? 'fight' : ''}">${m.kind === 'fight' ? 'Борьба' : 'Жизнь'}</span><h3></h3><p class="eff"></p><p class="look"></p>`;
+      card.className = 'card' + (m.fork ? ' fork' : '');
+      card.innerHTML = `<div class="preview"></div><span class="tag ${m.fork ? 'forktag' : m.kind === 'fight' ? 'fight' : ''}">${m.fork ? 'Развилка' : m.kind === 'fight' ? 'Борьба' : 'Жизнь'}</span><h3></h3><p class="eff"></p><p class="look"></p><p class="forknote"></p>`;
       card.dataset.id = m.id;
       card.querySelector('h3').textContent = m.name;
       card.querySelector('.eff').textContent = m.effect;
       card.querySelector('.look').textContent = m.look;
+      card.querySelector('.forknote').textContent = m.fork || '';
       card.addEventListener('click', () => { if (!this.active) return; this.close(); onPick(m, i); });
       this.row.appendChild(card);
       let body;

@@ -95,6 +95,26 @@ export class SeaGame {
     L.gills = n('gills') > 0;
     L.whip = n('whip') > 0;
     L.sight *= n('lateral') ? 2 : 1;
+    // дерево формы (эпоха II)
+    const has = (id) => n(id) > 0;
+    if (has('fangs')) { L.bite += 3; L.pierce = Math.max(L.pierce, 2); }
+    L.swallow = has('widejaw');
+    if (has('sickle')) { L.speed *= 1.15; L.cdMul = 0.5; }
+    L.ambush = has('ambush'); L.bloodtrail = has('bloodtrail'); L.grip = has('grip');
+    L.lure = has('lure'); L.darkskin = has('darkskin'); L.volley = has('volley'); L.decoy = has('decoy'); L.glowink = has('glowink');
+    if (has('abysseye')) L.sight *= 3;
+    L.shell += n('plates') * 5; // пластины теперь +20 (15 выше + 5)
+    L.spikeshell = has('spikeshell'); L.ram = has('ram'); L.stonearmor = has('stonearmor');
+    if (has('rock')) { L.life *= 1.4; L.shell += 10; }
+    L.extraFry = (has('rock') ? 1 : 0) + (has('leader') ? 2 : 0);
+    L.kinCount = has('bigschool') ? 8 : 5; L.huntpack = has('huntpack'); L.livingshield = has('livingshield'); L.glitter = has('glitter');
+    if (has('keen')) { L.sight *= 1.6; L.keen = true; }
+    if (has('iceskin')) { L.gills = true; L.iceBite = true; }
+    L.strangle = has('strangle'); L.frost = has('frost'); L.deepvoice = has('deepvoice');
+    if (has('coldblood')) { L.hunger *= 0.5; L.life *= 1.3; }
+    L.acidspit = has('acidspit'); L.puppet = has('puppet'); L.ovipositor = has('ovipositor'); L.blight = has('blight'); L.leech = has('leech');
+    if (has('electric') || has('grip')) L.stun = true;
+    L.hiddenBase = L.hidden;
     // черта наследницы
     const fx = traitById(this.lineage.era2?.trait)?.fx || {};
     L.speed *= fx.speed || 1; L.shell += fx.shell || 0; L.bite += fx.bite || 0;
@@ -192,7 +212,7 @@ export class SeaGame {
       const pos = new THREE.Vector3(Math.cos(a) * 110, 0, Math.sin(a) * 80 - 20);
       pos.y = this.world.heightAt(pos.x, pos.z) + 9;
       this.world.scene.add(f.object);
-      this.shadows.push({ f, pos, vel: new THREE.Vector3(), heading: a, wander: pos.clone(), cd: 0, chasing: false, hp: 60 });
+      this.shadows.push({ f, pos, vel: new THREE.Vector3(), heading: a, wander: pos.clone(), cd: 0, chasing: false, hp: 60, hpMax: 60, kind: 'shadow' });
     }
   }
 
@@ -252,7 +272,8 @@ export class SeaGame {
       p.ageFrac = Math.min(1, p.age / p.life);
       if (p.age >= p.life) { p.dead = true; p.deathCause = 'age'; }
     }
-    this.ab.update(dt);
+    this.ab.update(dt, move);
+    this.updateTreeFx(dt);
     // тело
     const sc = SIZE_SCALE[p.size] * this.L.big;
     p.visual = (p.visual || sc) + (sc - (p.visual || sc)) * Math.min(1, dt * 2);
@@ -295,6 +316,71 @@ export class SeaGame {
     this.audio.tone?.(220, 0.25, 'triangle', 0.03, 1.2);
   }
 
+  // постоянные эффекты дерева мутаций: засада, тёмная кожа, приманка, двойник
+  updateTreeFx(dt) {
+    const p = this.p, L = this.L;
+    p.stillT = p.vel.length() < 0.7 && !this.atk ? (p.stillT || 0) + dt : 0;
+    const ready = L.ambush && p.stillT > 2;
+    if (ready && !this.ambushReady) { this.effects.burst(p.pos, '#6a7a5a', 10, 1, 0.4); if (!this.saidAmbush) { this.saidAmbush = true; this.hud.toast('Засада: тебя почти не видно', 2.2); } }
+    this.ambushReady = ready;
+    const zn = this.world.zone;
+    L.hidden = L.hiddenBase * (ready ? 0.25 : 1) * (L.darkskin && (zn === 'kelp' || zn === 'bones' || zn === 'abyss') ? 0.45 : 1);
+    // приманка: мелкая рыба сама плывёт в пасть
+    if (L.lure && !p.dead && !this.cine) {
+      this.lureT = (this.lureT ?? 5) - dt;
+      if (this.lureT <= 0) {
+        this.lureT = 5;
+        let best = null, bd = 14;
+        for (const s of this.schools) for (const f of s.fish) if (f.alive) { const d = f.pos.distanceTo(p.pos); if (d < bd) { bd = d; best = f; } }
+        if (best) { this.effects.burst(best.pos, '#fff0b0', 8, 1.5, 0.3); this.strike('fish', best, 0); this.fish.state.bite = 1; }
+      }
+    }
+    // двойник удильщика гаснет
+    if (this.decoy) {
+      this.decoy.t -= dt;
+      this.decoy.mesh.scale.setScalar(0.6 + 0.15 * Math.sin(this.world.time * 9));
+      this.decoy.mesh.material.opacity = Math.min(1, this.decoy.t);
+      if (this.decoy.t <= 0) { this.world.scene.remove(this.decoy.mesh); this.decoy = null; }
+    }
+  }
+
+  // за кем охотятся хищники: за тобой или за светящимся двойником
+  preyPos() { return this.decoy ? this.decoy.pos : this.p.pos; }
+
+  // множитель урона по цели: засада, кровавый след, Скверна
+  dmgMul(o, bite) {
+    const L = this.L, zn = this.world.zone;
+    let k = 1;
+    // bite — только засада; кровавый след и Скверну добавляет strike()
+    if (bite) { if (this.ambushReady) { k *= 3; this.p.stillT = 0; this.ambushReady = false; this.effects.burst(o.pos, '#ff3a2a', 16, 3, 0.4); } return k; }
+    if (L.bloodtrail && o.hpMax && o.hp < o.hpMax) k *= 1.5;
+    if (L.blight && (zn === 'kelp' || zn === 'bones' || zn === 'abyss')) k *= 1.3;
+    return k;
+  }
+
+  // чернильное облако: тёмное (Чернильный мешок) или светящееся (удильщик)
+  inkCloud(at, glow) {
+    const g = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({ color: glow ? new THREE.Color('#5affe8').multiplyScalar(1.4) : '#0c0a12', transparent: true, opacity: glow ? 0.45 : 0.8, depthWrite: false });
+    for (let i = 0; i < 9; i++) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), mat);
+      m.position.set(this.rng.float(-1.5, 1.5), this.rng.float(-0.8, 0.8), this.rng.float(-1.5, 1.5));
+      m.userData.s = this.rng.float(0.8, 1.6);
+      g.add(m);
+    }
+    g.position.copy(at);
+    this.world.scene.add(g);
+    const t0 = this.world.time;
+    const tick = () => {
+      const k = (this.world.time - t0) / 4;
+      if (k >= 1 || !this.active) { this.world.scene.remove(g); g.children.forEach((m) => m.geometry.dispose()); mat.dispose(); return; }
+      g.children.forEach((m) => m.scale.setScalar(m.userData.s * (1 + k * 3.5)));
+      mat.opacity = (glow ? 0.45 : 0.8) * (1 - k);
+      requestAnimationFrame(tick);
+    };
+    tick();
+  }
+
   // вспышка удильщика: белый экран на миг
   updateFlash(dt) {
     const el = document.getElementById('flash');
@@ -309,10 +395,12 @@ export class SeaGame {
     if (kind === 'fish') {
       if (!o.alive) return true;
       o.alive = false; o.t = 30;
-      this.eat({ sat: 9, dna: 5, grow: 6 });
+      const w = this.L.swallow ? 1.6 : 1;
+      this.eat({ sat: 9 * w, dna: 5, grow: 6 * w });
       this.effects.burst(o.pos, '#ffe0c0', 10, 2.5, 0.3);
       return true;
     }
+    if (kind !== 'fish') dmg *= this.dmgMul(o, false);
     if (kind === 'pack') { this.life.damage(o, dmg); return !o.alive; }
     if (kind === 'house') { this.houses.damage(o, dmg); return !o.alive; }
     if (kind === 'shadow') {
@@ -333,18 +421,24 @@ export class SeaGame {
     return false;
   }
 
-  hurt(n, by) {
+  hurt(n, by, attacker) {
     const p = this.p;
     if (p.dead || p.god) return;
+    // ответ тела на укус: камень ломает зубы, блеск слепит
+    if (attacker) {
+      if (this.L.stonearmor) { attacker.stun = Math.max(attacker.stun || 0, 2); this.effects.burst(attacker.pos, '#c8c0b0', 10, 2, 0.3); }
+      if (this.L.glitter) { attacker.stun = Math.max(attacker.stun || 0, 1.5); if ('chasing' in attacker) { attacker.chasing = false; attacker.flee = 3; } this.effects.burst(p.pos, '#ffffff', 20, 3, 0.4); }
+    }
     if (by && by !== 'hunger' && by !== 'abyss' && this.ab?.absorb()) return;
     n *= this.ab ? this.ab.hurtMul() : 1;
     p.shell -= n;
     if (by && by !== 'hunger' && by !== 'abyss') {
       this.fish.state.hurt = 1; this.audio.hurt?.(); this.camera.shake = 0.4; this.sinceHit = 0;
       // чернила: все хищники теряют тебя
-      if (this.L.ink && this.inkCd <= 0) {
-        this.inkCd = 20;
-        this.effects.burst(p.pos, '#141018', 60, 6, 0.9, 3);
+      if ((this.L.ink || this.L.glowink) && this.inkCd <= 0) {
+        this.inkCd = this.L.glowink ? 15 : 20;
+        this.inkCloud(p.pos.clone(), this.L.glowink);
+        if (this.L.glowink) for (const e of this.ab.enemies(8)) e.o.stun = Math.max(e.o.stun || 0, 2);
         for (const sh of this.shadows) { sh.flee = 4; sh.chasing = false; }
         for (const pk of this.packs || []) pk.flee = 4;
         this.hud.toast('Чернила!', 1.6);
@@ -409,9 +503,7 @@ export class SeaGame {
       p.vel.addScaledVector(new THREE.Vector3(Math.sin(p.heading), 0, Math.cos(p.heading)), 4);
       this.audio.bite?.();
       if (a.kind === 'fish') {
-        a.o.alive = false; a.o.t = 30;
-        this.eat({ sat: 9, dna: 5, grow: 6 });
-        this.effects.burst(pos, '#ffe0c0', 10, 2.5, 0.3);
+        this.strike('fish', a.o, 0);
         if (!this.held) this.atk = null;
         else { const n = this.acquire(); this.atk = n && n.kind === 'fish' ? { ...n, t: 2 } : null; }
       } else if (a.kind === 'jelly') {
@@ -421,31 +513,15 @@ export class SeaGame {
         this.effects.burst(pos, '#ffc8f0', 16, 2.5, 0.4);
         this.life.sting(pos, 4);
         this.atk = null;
-      } else if (a.kind === 'house') {
-        this.houses.damage(a.o, p.biteDmg * this.L.pierce * (p.size >= 3 ? 1.5 : 1));
-        this.effects.burst(a.o.pos, '#ff9a8a', 10, 2.5, 0.3);
-        if (!a.o.alive || !this.houses.hostile(a.o)) this.atk = null;
-      } else if (a.kind === 'pack') {
-        this.life.damage(a.o, p.biteDmg * this.L.pierce * (p.size >= 3 ? 1.5 : 1));
-        if (this.L.stun) { a.o.stun = 1.5; this.effects.burst(a.o.pos, '#6ad8ff', 14, 3, 0.3); }
-        this.effects.burst(a.o.pos, '#ff9a8a', 10, 2.5, 0.3);
-        if (!a.o.alive) this.atk = null;
       } else {
-        const sh = a.o;
-        sh.hp -= p.biteDmg * this.L.pierce * (p.size >= 3 ? 1.5 : 1);
-        sh.f.state.hurt = 1; sh.flee = 2.5; sh.angry = 10;
-        if (this.L.stun) { sh.stun = 1.5; this.effects.burst(sh.pos, '#6ad8ff', 18, 3, 0.3); }
-        this.effects.burst(sh.pos, '#ff9a8a', 14, 3, 0.35);
-        if (!this.L.pierce || this.L.pierce < 2) { if (!this.saidPierce) { this.saidPierce = true; this.hud.showHint('Тень крепкая. Клыки (Острые челюсти) и рост пробивают её лучше', 5); } }
-        if (sh.hp <= 0) {
-          this.eat({ sat: 40, dna: 25, grow: 30 });
-          this.hud.toast('Тень повержена', 2.4);
-          sh.hp = 60;
-          const ang = this.rng.float(0, 6.28);
-          sh.pos.set(Math.cos(ang) * 180, 0, Math.sin(ang) * 120 - 40);
-          sh.pos.y = this.world.heightAt(sh.pos.x, sh.pos.z) + 9;
-          this.atk = null;
-        }
+        // укус по хищнику: засада, кровавый след, Скверна, оглушение
+        const o = a.o, L = this.L;
+        const dead = this.strike(a.kind, o, p.biteDmg * L.pierce * (p.size >= 3 ? 1.5 : 1) * this.dmgMul(o, true));
+        const st = Math.max(L.stun ? 1.5 : 0, L.iceBite ? 0.5 : 0);
+        if (st && !dead) { o.stun = Math.max(o.stun || 0, st); this.effects.burst(o.pos, L.iceBite && !L.stun ? '#d8f8ff' : '#6ad8ff', 14, 3, 0.3); }
+        this.effects.burst(o.pos, '#ff9a8a', 12, 2.5, 0.3);
+        if (a.kind === 'shadow' && !dead) { o.flee = 2.5; if (L.pierce < 2 && !this.saidPierce) { this.saidPierce = true; this.hud.showHint('Тень крепкая. Клыки и рост пробивают её лучше', 5); } }
+        if (dead || (a.kind === 'house' && !this.houses.hostile(o))) this.atk = null;
       }
     }
     // направление к цели вместо джойстика
@@ -520,11 +596,14 @@ export class SeaGame {
       const zoneP = seaZoneAt(p.pos.x, p.pos.z);
       const safe = zoneP === 'reef' || zoneP === 'kelp' || zoneP === 'shallows';
       const dP = sh.pos.distanceTo(p.pos);
-      sh.chasing = !p.dead && !this.cine && !safe && (p.size < 3 || sh.angry > 0) && dP < 26 * this.L.hidden && sh.flee <= 0;
+      const was = sh.chasing;
+      const deep = this.L.deepvoice && (zoneP === 'abyss' || zoneP === 'bones');
+      sh.chasing = !p.dead && !this.cine && !safe && !deep && (p.size < 3 || sh.angry > 0) && dP < 26 * this.L.hidden && sh.flee <= 0;
+      if (sh.chasing && !was && this.L.keen) { this.hud.toast('Стая кричит: Тень!', 1.8); this.audio.tone?.(880, 0.2, 'square', 0.04, 0.7); }
       sh.angry = Math.max(0, (sh.angry || 0) - dt);
       let target;
       if (sh.flee > 0) target = sh.pos.clone().add(sh.pos.clone().sub(p.pos).setY(0).normalize().multiplyScalar(10));
-      else if (sh.chasing) target = p.pos;
+      else if (sh.chasing) target = this.preyPos();
       else {
         if (sh.pos.distanceTo(sh.wander) < 6 || this.rng.chance(dt * 0.05)) {
           for (let i = 0; i < 10; i++) { const a = this.rng.float(0, 6.28), r = this.rng.float(40, 190); const x = Math.cos(a) * r, z = Math.sin(a) * r; const zn = seaZoneAt(x, z); if (zn === 'open' || zn === 'abyss' || zn === 'bones') { sh.wander.set(x, 0, z); break; } }
@@ -549,7 +628,8 @@ export class SeaGame {
         if (!this.threat || dP < this.threat.dist) this.threat = { x: sh.pos.x, z: sh.pos.z, dist: dP, level: 0.5 };
         if (dP < 2.4 + p.radius && sh.cd <= 0) {
           sh.cd = 1.6; sh.f.state.bite = 1;
-          this.hurt(12 * this.L.armor, 'Тень');
+          if (this.decoy && this.decoy.pos.distanceTo(sh.pos) < 4) { this.decoy.t = 0; sh.flee = 2; continue; }
+          this.hurt(12 * this.L.armor, 'Тень', sh);
           this.effects.burst(p.pos, '#ff6a5a', 14, 3, 0.35);
           sh.flee = this.L.acid || this.L.venom ? 4 : 1.2;
           if (this.L.thorns) { sh.hp -= this.L.thorns; sh.f.state.hurt = 1; this.effects.burst(sh.pos, '#e8d0a0', 8, 2, 0.3); }

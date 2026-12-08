@@ -23,6 +23,7 @@ import { Minimap, HOUSE_COLORS } from './ui/minimap.js';
 import { SeaGame } from './sea/seaGame.js';
 import { SeaStory } from './sea/seaStory.js';
 import { ABILITY } from './sea/abilities.js';
+import { pathLine } from './evolution/paths.js';
 import { LEGACY } from './sea/legacy.js';
 import { FishBody } from './sea/fishBody.js';
 import { DEV_R } from './creatures/devourer.js';
@@ -442,6 +443,7 @@ async function boot() {
     $('sumL1').textContent = summary.lines[0];
     $('sumL2').textContent = summary.lines[1];
     $('sumL3').textContent = summary.lines[2];
+    $('sumPath').textContent = pathLine(player.lineage.mutations);
     hallUi.classList.add('hidden');
     await fadeTo(0, 1.4);
 
@@ -654,10 +656,18 @@ async function boot() {
   // мутации моря: выбор 1 из 3, на карточках — сама рыба с новым органом
   function offerSeaMutation() {
     const L = player.lineage, owned = L.seaMuts || [];
-    const pool = seaMutData.list.filter((m) => owned.filter((x) => x === m.id).length < (m.max || 1));
-    if (!pool.length) return;
-    rng.shuffle(pool);
-    const opts = pool.slice(0, 3);
+    // своё дерево формы: следующая ступень — развилка из двух, третья карточка — общая мутация
+    const tree = seaMutData.trees[L.seaKey] || [];
+    const tier = tree.findIndex((pair) => !pair.some((m) => owned.includes(m.id)));
+    const commons = rng.shuffle(seaMutData.common.filter((m) => !owned.includes(m.id)));
+    let opts;
+    if (tier >= 0) {
+      opts = tree[tier].map((m) => ({ ...m, fork: tier === 1
+        ? `На суше станешь: ${m.land}`
+        : `Ступень ${tier + 1} из 3, вторая ветка закроется` }));
+      if (commons.length) opts.push(commons[0]);
+    } else opts = commons.slice(0, 3);
+    if (!opts.length) return;
     S.choosing = true;
     hud.hideHint();
     audio.dnaFull();
@@ -733,6 +743,7 @@ async function boot() {
     $('sumTitle').textContent = `Поколение ${L.generation} · ${L.seaForm || 'Рыба'}`;
     $('sumL1').textContent = cause + '.';
     $('sumL2').textContent = `Съедено: ${sea.stats.eaten}. Размер: ${['', 'малёк', 'подросток', 'взрослая'][p.size]}.`;
+    $('sumPath').textContent = '';
     $('sumL3').textContent = sea.stats.clutches ? `Кладок икры: ${sea.stats.clutches}. Выжило мальков: ${fryN}.` : 'Икры не оставила.';
     hallUi.classList.add('hidden');
     await fadeTo(0, 1.4);
@@ -952,6 +963,7 @@ async function boot() {
     $('pause').classList.toggle('hidden', !v);
     if (v) {
       $('pauseMuts').textContent = player.lineage.mutations.map((id) => book.byId[id].name).join(', ') || 'нет';
+      $('pausePath').textContent = pathLine(player.lineage.mutations);
       saveGame();
       $('saveNote').textContent = 'Род сохранён';
     }

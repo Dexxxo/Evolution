@@ -51,7 +51,7 @@ export class SeaHouses {
   }
   name(m) { return m.head ? (this.g.houseNames?.[m.key] || this.lines.title[m.key]) : this.lines.kin[m.key]; }
   tier(key) { const v = this.rel(key); return v <= -15 ? 'hostile' : v >= 15 ? 'friendly' : 'neutral'; }
-  hostile(m) { return m.key === 'morg' || (m.key === 'garr' && this.rel('garr') < 15); }
+  hostile(m) { return (m.key === 'morg' && !this.g.L.blight) || (m.key === 'garr' && this.rel('garr') < 15); } // Скверна: Морги считают своей
 
   reset() {
     this.greeted = new Set();
@@ -88,10 +88,10 @@ export class SeaHouses {
       if (m.flee > 0 || (m.key === 'silve' && this.tier('silve') !== 'friendly' && dP < 7)) {
         target = m.pos.clone().add(m.pos.clone().sub(p.pos).setY(0).normalize().multiplyScalar(10)); sp = d.speed;
       } else if (m.chase) {
-        target = p.pos; sp = d.speed; ty = p.pos.y;
+        target = g.preyPos(); sp = d.speed; ty = p.pos.y;
         if (dP < 1.4 + p.radius && m.cd <= 0) {
           m.cd = 1.6; m.f.state.bite = 1;
-          g.hurt(6 * g.L.armor, this.lines.title[m.key]);
+          g.hurt(6 * g.L.armor, this.lines.title[m.key], m);
           if (m.key === 'morg') { p.slowT = 2; g.effects.burst(p.pos, '#c8a0ff', 14, 2, 0.4); }
           else g.effects.burst(p.pos, '#ff6a5a', 10, 2.5, 0.3);
           if (g.L.thorns) this.damage(m, g.L.thorns);
