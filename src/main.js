@@ -58,7 +58,17 @@ async function boot() {
   hud.touch = input.touch;
   document.body.classList.toggle('touch', input.touch);
   // метка «плыть сюда», как в Warcraft
-  input.on('moveTo', (pt) => { if (S.mode === 'play') effects.ring(new THREE.Vector3(pt.x, player.pos.y - 0.2, pt.z), '#8dffb0', 24, 1.4, 0.35); });
+  input.on('moveTo', (pt) => {
+    if (S.mode !== 'play') return;
+    // щелчок по клетке — атаковать её (как правый щелчок по врагу в Warcraft)
+    const c = ecosystem.creatureAt(pt.x, pt.z);
+    if (c && player.mod.bite && ecosystem.canPlayerBite(player, c)) {
+      S.attack = c; S.attackT = 3; input.target = null;
+      effects.ring(c.pos, '#ff8a6a', 24, c.radius + 0.8, 0.35);
+      return;
+    }
+    effects.ring(new THREE.Vector3(pt.x, player.pos.y - 0.2, pt.z), '#8dffb0', 24, 1.4, 0.35);
+  });
   const audio = new Audio();
   const settings = Object.assign({ volume: 0.8, music: 0.7, sfx: 0.8, text: 'normal', vibrate: true, skip: false }, store.get('settings', {}));
   const applySettings = () => {
@@ -265,8 +275,8 @@ async function boot() {
         effects.burst(player.pos, '#ffffff', 26, 4, 0.4, 1.2);
         const first = player.lineage.mutations.length === 1;
         if (first) setTimeout(() => hud.toast('«Вот оно. Перемена. Ты становишься кем-то.»', 4.5, true), 700);
-        if (m.id === 'dash') setTimeout(() => hud.showHint(input.touch ? 'Большая кнопка справа — рывок' : 'Q или пробел — рывок', 6), 900);
-        if (m.id === 'jaw') setTimeout(() => hud.showHint('С челюстью можно кусать клетки: плыви прямо на них', 6), 900);
+        if (m.id === 'dash') setTimeout(() => hud.showHint(input.touch ? 'Кнопка со стрелкой справа — рывок' : 'Q — рывок', 6), 900);
+        if (m.id === 'jaw') setTimeout(() => hud.showHint(input.touch ? 'Челюсть открыла атаку — большая кнопка справа. Держи её, чтобы кусать снова' : 'Челюсть открыла атаку: пробел или A кусает ближнего, а щелчок по клетке — её', 7), 900);
         if (m.id === 'sucker') setTimeout(() => hud.showHint(input.touch ? 'Кнопка присоски — прилипнуть к клетке крупнее себя' : 'W — прилипнуть к клетке крупнее себя', 6), 900);
       });
     }, 450);
@@ -785,6 +795,12 @@ async function boot() {
     playIntro();
   });
 
+  const atk = $('btnAttack');
+  atk.addEventListener('touchstart', (e) => { input.actions.attack = true; input.attackHeld = true; atk.classList.add('held'); e.preventDefault(); }, { passive: false });
+  const atkUp = () => { input.attackHeld = false; atk.classList.remove('held'); };
+  atk.addEventListener('touchend', atkUp); atk.addEventListener('touchcancel', atkUp);
+  atk.addEventListener('mousedown', () => { input.actions.attack = true; input.attackHeld = true; });
+  atk.addEventListener('mouseup', atkUp); atk.addEventListener('mouseleave', atkUp);
   $('btnDash').addEventListener('touchstart', (e) => { input.actions.dash = true; e.preventDefault(); }, { passive: false });
   $('btnDash').addEventListener('click', () => (input.actions.dash = true));
   $('btnSuck').addEventListener('touchstart', (e) => { input.actions.sucker = true; e.preventDefault(); }, { passive: false });
@@ -875,6 +891,24 @@ async function boot() {
       if (S.tut.step === 0 && move.lengthSq() > 0.01) {
         S.tut.moved += dt;
         if (S.tut.moved > 2.2) { S.tut.step = 1; hud.showHint('Плыви к зелёным огонькам — это еда', 7); }
+      }
+      // атака как в MOBA: кнопка выбирает ближнюю цель, клетка подплывает и кусает
+      if (input.consume('attack') || (input.attackHeld && !S.attackT)) {
+        const t = player.mod.bite ? ecosystem.attackTarget(player) : null;
+        if (t) { S.attack = t; S.attackT = 1.6; }
+        else if (!player.mod.bite && !S.saidNoJaw) { S.saidNoJaw = true; hud.showHint('Чтобы кусать, нужна мутация «Челюсть»', 4); }
+      }
+      if (S.attack) {
+        S.attackT -= dt;
+        const t = S.attack;
+        if (!t.alive || S.attackT <= 0 || (move.lengthSq() > 0.05 && !input.target)) { S.attack = null; S.attackT = 0; }
+        else {
+          if (!ecosystem.playerBite(player, t)) {
+            move.set(t.pos.x - player.pos.x, t.pos.z - player.pos.z);
+            if (move.lengthSq() > 0) move.normalize();
+          } else if (!input.attackHeld) { S.attack = null; S.attackT = 0; }
+          input.target = null;
+        }
       }
       let dashReq = input.consume('dash');
       if (input.consume('divide') && !frozen) divide();

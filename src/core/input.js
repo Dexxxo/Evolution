@@ -9,7 +9,8 @@ export class Input {
     this.move = new THREE.Vector2();   // направление движения в мире (x, z), длина 0..1
     this.mouseDown = false;
     this.mouseNdc = new THREE.Vector2();
-    this.actions = { dash: false, divide: false, sucker: false, pause: false };
+    this.actions = { dash: false, divide: false, sucker: false, pause: false, attack: false };
+    this.attackHeld = false;
     this.touch = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1 || matchMedia('(pointer: coarse)').matches;
     this.usedTouch = false;
     this.enabled = true;
@@ -22,15 +23,16 @@ export class Input {
     addEventListener('keydown', (e) => {
       if (e.repeat) return;
       this.keys.add(e.code);
-      // как в MOBA: Q W E — умения, пробел — тоже рывок
-      if (e.code === 'Space' || e.code === 'KeyQ') { this.actions.dash = true; e.preventDefault(); }
+      // как в MOBA: пробел или A — атака, Q W E — умения
+      if (e.code === 'Space' || e.code === 'KeyA') { this.actions.attack = true; this.attackHeld = true; e.preventDefault(); }
+      if (e.code === 'KeyQ') this.actions.dash = true;
       if (e.code === 'KeyW') this.actions.sucker = true;
       if (e.code === 'KeyE') this.actions.divide = true;
       if (e.code === 'Escape') this.actions.pause = true;
       if (e.code.startsWith('Arrow')) this.target = null;
       this.emit('key', e.code);
     });
-    addEventListener('keyup', (e) => this.keys.delete(e.code));
+    addEventListener('keyup', (e) => { this.keys.delete(e.code); if (e.code === 'Space' || e.code === 'KeyA') this.attackHeld = false; });
     addEventListener('blur', () => { this.keys.clear(); this.mouseDown = false; });
 
     // как в Warcraft: щелчок мышью по дну — плыть туда; зажать — плыть за курсором
@@ -132,6 +134,7 @@ export class Input {
       if (this.ray.ray.intersectPlane(this.plane, hit)) {
         this.target = hit;
         if (this.clickPending) { this.clickPending = false; this.emit('moveTo', hit.clone()); }
+        this.lastHit = hit;
       }
     }
     if (this.target) {

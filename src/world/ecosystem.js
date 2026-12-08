@@ -213,20 +213,47 @@ export class Ecosystem {
     }
     // кислота обжигает всех, кто касается
     if (p.mod.acid && !c.founder && !c.kin) { if (c.damage(p.mod.acid * dt)) { this.kill(c, p); return; } }
-    // укус игрока
-    if (p.mod.bite && p.biteCd <= 0 && this.canPlayerBite(p, c)) {
-      const toC = new THREE.Vector3().subVectors(c.pos, p.pos).setY(0).normalize();
-      const facing = Math.sin(p.heading) * toC.x + Math.cos(p.heading) * toC.z;
-      if (facing > 0.3) {
-        p.biteCd = 0.6;
-        p.body.state.bite = 1;
-        const dmg = p.biteDamage();
-        this.emit('playerBite', c);
-        this.effects.burst(c.pos, c.founder ? '#ffffff' : '#ffb0a0', 8, 2.5, 0.28);
-        if (c.founder) { c.vel.addScaledVector(toC, 6); this.emit('bitFounder', c); }
-        else if (c.damage(dmg)) this.kill(c, p);
-      }
+  }
+
+  // укус игрока — только по кнопке атаки (как в MOBA)
+  playerBite(p, c) {
+    if (p.dead || !p.mod.bite || p.biteCd > 0 || !c.alive || !this.canPlayerBite(p, c)) return false;
+    const toC = new THREE.Vector3().subVectors(c.pos, p.pos).setY(0);
+    if (toC.length() > p.radius + c.radius + 0.6) return false;
+    toC.normalize();
+    p.heading = Math.atan2(toC.x, toC.z);
+    p.biteCd = 0.6;
+    p.body.state.bite = 1;
+    const dmg = p.biteDamage();
+    this.emit('playerBite', c);
+    this.effects.burst(c.pos, c.founder ? '#ffffff' : '#ffb0a0', 8, 2.5, 0.28);
+    if (c.founder) { c.vel.addScaledVector(toC, 6); this.emit('bitFounder', c); }
+    else if (c.damage(dmg)) this.kill(c, p);
+    return true;
+  }
+
+  // цель для атаки: сначала чужие существа, Дома и основатели — только если рядом больше никого
+  attackTarget(p, range = 7) {
+    let best = null, bs = Infinity;
+    for (const c of this.creatures) {
+      if (!c.alive || !this.canPlayerBite(p, c)) continue;
+      const d = c.pos.distanceTo(p.pos) - c.radius - p.radius;
+      if (d > range) continue;
+      const score = d + (c.house || c.founder ? 6 : 0);
+      if (score < bs) { bs = score; best = c; }
     }
+    return best;
+  }
+
+  // существо под точкой щелчка (ПК: щёлкнуть по врагу — атаковать его)
+  creatureAt(x, z) {
+    let best = null, bd = Infinity;
+    for (const c of this.creatures) {
+      if (!c.alive || c.frozen) continue;
+      const d = Math.hypot(c.pos.x - x, c.pos.z - z) - c.radius;
+      if (d < 1.2 && d < bd) { bd = d; best = c; }
+    }
+    return best;
   }
 
   // ближайшее подходящее для присоски существо (крупнее игрока)

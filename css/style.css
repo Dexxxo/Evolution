@@ -356,14 +356,17 @@ body.touch .joy-base { display: block; }
 .joy-knob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; opacity: 1;
   border-radius: 50%; background: radial-gradient(circle at 40% 35%, rgba(255,255,255,0.75), rgba(127,247,255,0.38)); box-shadow: 0 0 18px rgba(127,247,255,0.5); }
 
-.skills { position: absolute; right: calc(16px + var(--safe-r)); bottom: calc(16px + var(--safe-b)); width: 206px; height: 184px; pointer-events: none; display: block; }
+.skills { position: absolute; right: calc(16px + var(--safe-r)); bottom: calc(16px + var(--safe-b)); width: 190px; height: 190px; pointer-events: none; display: block; }
 .skills .tbtn, .skills .divide { position: absolute; pointer-events: auto; }
 .skills .tbtn { width: 66px; height: 66px; display: grid; }
 .skills .tbtn svg { width: 30px; height: 30px; }
-.skills #btnDash { right: 0; bottom: 0; width: 96px; height: 96px; }
-.skills #btnDash svg { width: 42px; height: 42px; }
-.skills #btnSuck { right: 110px; bottom: 6px; }
-.skills .divide { right: 84px; bottom: 102px; left: auto; width: 66px; height: 66px; opacity: 0.85; }
+.skills #btnAttack { right: 0; bottom: 0; width: 98px; height: 98px; border-color: rgba(255,200,140,0.6); color: #ffd8a8;
+  background: radial-gradient(circle at 50% 35%, rgba(255,190,120,0.28), rgba(30,14,6,0.6)); }
+.skills #btnAttack svg { width: 46px; height: 46px; }
+.skills #btnAttack:active, .skills #btnAttack.held { transform: scale(0.93); }
+.skills #btnDash { right: 110px; bottom: 2px; }
+.skills #btnSuck { right: 92px; bottom: 86px; }
+.skills .divide { right: 8px; bottom: 112px; left: auto; width: 66px; height: 66px; opacity: 0.85; }
 .skills .divide.ready { opacity: 1; }
 .tbtn.hidden { display: grid !important; }
 .tbtn.locked { opacity: 0.32; filter: grayscale(1); }
