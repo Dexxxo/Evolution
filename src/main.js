@@ -139,6 +139,51 @@ async function boot() {
     playIntro();
   });
 
+  // ---------- быстрая проверка эпизодов ----------
+  $('btnQuick').addEventListener('click', () => { audio.click(); $('quickPanel').classList.remove('hidden'); });
+  $('btnQuickClose').addEventListener('click', () => { audio.click(); $('quickPanel').classList.add('hidden'); });
+  for (const b of document.querySelectorAll('#quickPanel [data-q]')) b.addEventListener('click', () => quickStart(b.dataset.q));
+  async function quickStart(kind) {
+    audio.start(); audio.click();
+    goLandscape();
+    S.quick = true;
+    $('quickPanel').classList.add('hidden');
+    $('btnGod').classList.remove('hidden'); $('btnSpeed').classList.remove('hidden');
+    startGame(false, false);
+    director.startNeighbors();
+    // род, который будто прожил эпизод 1
+    player.lineage.generation = 3;
+    for (const m of ['jaw', 'flagellum', 'dense', 'glow', 'dash']) if (!player.lineage.mutations.includes(m)) player.lineage.mutations.push(m);
+    player.recalc();
+    player.body.setMutations(player.lineage.mutations);
+    for (let i = 0; i < 3; i++) player.feed({ satiety: 40, dna: 0, growth: 200 });
+    player.shell = player.shellMax;
+    S.episodeDone = true;
+    ep2.begin(player);
+    $('btnHouses').classList.remove('hidden');
+    hud.hideHint();
+    const R = ep2.houses.rels(player);
+    if (kind === 'ep2end') {
+      player.lineage.ep2.startGen = player.lineage.generation - 2;
+      setTimeout(() => hud.showHint('Проверка: плыви на север, к Разлому — там финал с Моргом', 7), 7000);
+    }
+    if (kind === 'ep3raid' || kind === 'ep3fight' || kind === 'epoch') {
+      player.lineage.ep2.done = true;
+      ep3.begin(player);
+      player.lineage.ep3.raidT = kind === 'ep3raid' ? 12 : 9999;
+    }
+    if (kind === 'ep3fight') {
+      player.lineage.ep3.raids = 1;
+      R.ardan = 30; R.garr = 30; R.silve = 30; R.tzarra = 30;
+      player.pos.set(0, 0, -80);
+      camera.snap(player.pos);
+      setTimeout(() => hud.showHint('Проверка: плыви вверх, в Разлом. Бой начнётся сам', 7), 6500);
+    }
+    if (kind === 'epoch') { await new Promise((r) => setTimeout(r, 1500)); playEnding3(); }
+  }
+  $('btnGod').addEventListener('click', () => { audio.click(); player.god = !player.god; $('btnGod').textContent = 'Бессмертие: ' + (player.god ? 'вкл' : 'выкл'); });
+  $('btnSpeed').addEventListener('click', () => { audio.click(); sim.scale = sim.scale > 1 ? 1 : 3; $('btnSpeed').textContent = 'Скорость: ×' + sim.scale; });
+
   async function playIntro() {
     $('title').classList.add('hidden');
     S.mode = 'cine';
@@ -669,6 +714,7 @@ async function boot() {
     };
   }
   function saveGame() {
+    if (S.quick) return; // быстрая проверка не трогает настоящее сохранение
     if (S.mode !== 'play' || player.dead || S.dying > 0 || S.lifeEnded) return;
     store.set(SAVE_KEY, snapshot());
   }
@@ -778,7 +824,7 @@ async function boot() {
     requestAnimationFrame(frame);
     const real = Math.min(0.05, (now - last) / 1000);
     last = now;
-    const n = debug && sim.scale > 1 ? sim.scale : 1;
+    const n = (debug || S.quick) && sim.scale > 1 ? sim.scale : 1;
     for (let i = 0; i < n; i++) { skipRender = i < n - 1; tick(n > 1 ? 0.05 : real); }
     skipRender = false;
   }

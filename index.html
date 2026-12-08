@@ -30,6 +30,7 @@
       <p class="continue-note hidden" id="continueNote"></p>
       <button id="btnStart" class="btn-main">Новая игра</button>
       <button id="btnTitleSettings" class="btn-main ghost">Настройки</button>
+      <button id="btnQuick" class="btn-main ghost">Быстрая проверка</button>
     </div>
     <p class="title-note">Эпоха I «Колыбель» · эпизоды 1–3</p>
   </div>
@@ -116,6 +117,8 @@
     <button class="btn-main" id="btnResume">Продолжить</button>
     <button class="btn-main ghost" id="btnBook">Книга Рода</button>
     <button class="btn-main ghost hidden" id="btnHouses">Дома Колыбели</button>
+    <button class="btn-main ghost hidden" id="btnGod">Бессмертие: выкл</button>
+    <button class="btn-main ghost hidden" id="btnSpeed">Скорость: ×1</button>
     <button class="btn-main ghost" id="btnPauseSettings">Настройки</button>
     <button class="btn-main ghost" id="btnToMenu">Выйти в меню</button>
     <p class="panel-note">Мутации рода: <span id="pauseMuts">нет</span></p>
@@ -129,6 +132,21 @@
     <p class="panel-note">Обиды и долги передаются дочерям. Со временем они понемногу стираются.</p>
     <div class="book-list" id="housesList"></div>
     <button class="btn-main" id="btnHousesClose">Закрыть</button>
+  </div>
+</div>
+
+<div id="quickPanel" class="overlay hidden">
+  <div class="panel">
+    <h2>Быстрая проверка</h2>
+    <p class="panel-note">Сразу в нужное место, без сценок. Твоё настоящее сохранение не трогается.</p>
+    <div class="quick-grid">
+    <button class="btn-main ghost" data-q="ep2">Эпизод 2 · начало</button>
+    <button class="btn-main ghost" data-q="ep2end">Эпизод 2 · финал с Моргом</button>
+    <button class="btn-main ghost" data-q="ep3raid">Эпизод 3 · набег Пожирателя</button>
+    <button class="btn-main ghost" data-q="ep3fight">Эпизод 3 · бой с союзниками</button>
+    <button class="btn-main ghost" data-q="epoch">Порог и конец эпохи I</button>
+    </div>
+    <button class="btn-main" id="btnQuickClose">Назад</button>
   </div>
 </div>
 
