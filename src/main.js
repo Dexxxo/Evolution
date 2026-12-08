@@ -677,7 +677,7 @@ async function boot() {
     setTimeout(() => {
       cards.open(opts, [], (m) => {
         S.choosing = false;
-        sea.applyMutation(m.id);
+        sea.applyMutation(m.id, m.name);
         audio.mutate();
         hud.toast(m.name, 2.6);
         setTimeout(saveGame, 100);

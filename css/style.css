@@ -492,3 +492,15 @@ html.text-large .meet p { font-size: 14.5px; }
 .hint.low { top: 36%; max-width: min(48vw, 380px); }
 .book-entry.unseen { padding-top: 6px; padding-bottom: 6px; opacity: 0.6; }
 .book-entry.unseen h3 { font-size: 15px; margin: 0; }
+
+/* числа урона и ДНК */
+.fx-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 4; }
+.fxn { position: absolute; left: 0; top: 0; font-family: 'Cormorant SC', serif; font-weight: 700; color: #ffe08a; opacity: 0; white-space: nowrap;
+  text-shadow: 0 0 6px rgba(0,0,0,0.9), 0 2px 3px #000; will-change: transform, opacity; }
+.fxn.out { color: #ffe08a; }
+.fxn.weak { color: #b8c8d0; font-style: italic; font-family: 'Alegreya Sans', sans-serif; font-weight: 400; }
+.fxn.in { color: #ff5a4a; }
+.fxn.gain { color: #8affb0; font-family: 'Alegreya Sans', sans-serif; font-weight: 600; }
+/* красные края экрана при ранении */
+.hit-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; z-index: 3;
+  background: radial-gradient(ellipse at center, rgba(255,0,0,0) 45%, rgba(200,10,10,0.55) 80%, rgba(150,0,0,0.85) 100%); }

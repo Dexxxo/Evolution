@@ -196,7 +196,7 @@ export class FishBody {
       uR: { value: o.R }, uPattern: { value: formKey === 'flock' || formKey === 'vital' ? 1 : 0.5 }, uGlow: { value: formKey === 'light' ? 0.6 : 0.05 }, uHurt: { value: 0 },
     };
     this.time = Math.random() * 10;
-    this.state = { bite: 0, hurt: 0 };
+    this.state = { bite: 0, hurt: 0, grow: 0 };
     const bodyGeo = bodyGeometry(o);
     this.prof = bodyGeo.userData.prof;
     this.bodyMat = makeMaterial(o, this.u, 'body');
@@ -606,6 +606,12 @@ export class FishBody {
     this.u.uBite.value = Math.sin(this.state.bite * Math.PI);
     this.state.hurt = Math.max(0, this.state.hurt - dt * 2.5);
     this.u.uHurt.value = this.state.hurt;
+    // рост мутации: тело светится и пульсирует
+    if (this.glow0 === undefined) this.glow0 = this.u.uGlow.value;
+    if (this.state.grow > 0) {
+      this.state.grow = Math.max(0, this.state.grow - dt * 0.55);
+      this.u.uGlow.value = this.glow0 + this.state.grow * (2 + Math.sin(this.time * 9) * 0.8);
+    } else if (this.u.uGlow.value !== this.glow0) this.u.uGlow.value = this.glow0;
     if (this.lure) this.lure.position.y += Math.sin(this.time * 2) * 0.0015;
   }
 

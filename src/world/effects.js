@@ -61,6 +61,23 @@ export class Effects {
     }
   }
 
+  // дуга укуса: искры веером поперёк направления броска — след челюстей
+  arc(p, dir, color, count = 12, r = 0.9, size = 0.3) {
+    const c = new THREE.Color(color);
+    const side = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
+    for (let k = 0; k < count; k++) {
+      const i = this.next; this.next = (this.next + 1) % this.max;
+      const a = (k / (count - 1) - 0.5) * 2.2;
+      const ox = side.x * Math.sin(a) * r - dir.x * Math.cos(a) * r * 0.4;
+      const oz = side.z * Math.sin(a) * r - dir.z * Math.cos(a) * r * 0.4;
+      this.pos.set([p.x + ox, p.y + Math.cos(a) * r * 0.5, p.z + oz], i * 3);
+      this.vel.set([ox * 2.5, Math.cos(a) * 1.2, oz * 2.5], i * 3);
+      this.col.set([c.r, c.g, c.b], i * 3);
+      this.size[i] = size;
+      this.life[i] = this.maxLife[i] = 0.35;
+    }
+  }
+
   update(dt) {
     for (let i = 0; i < this.max; i++) {
       if (this.life[i] <= 0) { this.alpha[i] = 0; continue; }

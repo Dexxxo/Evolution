@@ -13,6 +13,7 @@ import { Fauna } from './fauna.js';
 import { TargetUi } from './targetUi.js';
 import { Clarity } from './clarity.js';
 import { SeaPhysics } from './physics.js';
+import { SeaFx } from './fx.js';
 
 // размер Домов в море (их эволюция идёт своим темпом)
 const HOUSE_SIZE = { tzarra: 5, silve: 3, garr: 3, ardan: 2, morg: 3 };
@@ -69,6 +70,7 @@ export class SeaGame {
       this.tui = new TargetUi(this);
       this.clarity = new Clarity(this, this.bestiary || []);
       this.physics = new SeaPhysics(this);
+      this.fx = new SeaFx(this);
     }
     this.predators.build();
     this.brood.reset(heir);
@@ -167,7 +169,7 @@ export class SeaGame {
   }
 
   // новая мутация моря: тело перестраивается, показатели пересчитываются
-  applyMutation(id) {
+  applyMutation(id, name) {
     const p = this.p, st = FORM_STATS[this.form] || FORM_STATS.hunter, e = this.lineage.era2;
     this.lineage.seaMuts.push(id);
     this.computeStats();
@@ -179,8 +181,7 @@ export class SeaGame {
     p.speed = st.speed * L.speed * (1 + e.bonus * 0.03);
     p.biteDmg = st.bite + L.bite;
     p.mod.sucker = this.form === 'parasite' || L.sucker;
-    this.effects.ring(p.pos, '#7ff7ff', 50, 6, 0.6);
-    this.effects.burst(p.pos, '#ffffff', 26, 4, 0.4, 1.2);
+    this.fx.grow(name);
   }
 
   makePlayer(e) {
@@ -243,6 +244,9 @@ export class SeaGame {
   // ---------- кадр ----------
   update(dt, move, actions) {
     const p = this.p, W = this.world;
+    // заморозка кадра на сильном ударе: эффекты идут в реальном времени, мир — почти стоит
+    this.fx.update(dt);
+    if (this.hitstop > 0) { this.hitstop -= dt; dt *= 0.08; }
     // атака
     this.held = !!actions.held;
     if ((actions.attack || (this.held && !this.atk)) && !p.dead && !this.cine) {
@@ -325,7 +329,9 @@ export class SeaGame {
     this.effects.update(dt);
     // камера
     // во время схватки со сворой камера отъезжает, чтобы видеть всех
-    this.camZoom = (this.camZoom || 1) + ((this.life.packs.some((pk) => pk.mode === 'hunt') ? 1.35 : 1) - (this.camZoom || 1)) * Math.min(1, dt * 1.5);
+    // при росте мутации камера подплывает к рыбе
+    const zoomTo = this.fx.growT > 0 ? 0.62 : this.life.packs.some((pk) => pk.mode === 'hunt') ? 1.35 : 1;
+    this.camZoom = (this.camZoom || 1) + (zoomTo - (this.camZoom || 1)) * Math.min(1, dt * 1.5);
     this.camera.baseDist = (6.5 + p.size * 2.6) * (innerHeight < 520 ? 0.9 : 1) * this.camZoom;
     this.camera.pitch = 0.62; // ниже, чем у клетки: видно рыбу сбоку
     this.camera.update(dt, p.pos, p.vel);
@@ -433,14 +439,16 @@ export class SeaGame {
       return true;
     }
     if (kind !== 'fish') dmg *= this.dmgMul(o, false);
+    let kk = 1;
     if (kind !== 'fish' && kind !== 'corpse' && kind !== 'jelly') {
       let k = this.sizeFactor(kind, o);
       // Тень: жабры открыты, пока оглушена или разворачивается после промаха
       if (kind === 'shadow' && this.predators.vulnerable(o)) { k = Math.max(k, 1); if (!this.saidGills) { this.saidGills = true; this.hud.showHint('Жабры открыты! Пока Тень оглушена или разворачивается после промаха, укус бьёт в полную силу', 6); } }
       if (opts?.drain) k = Math.max(k, 0.4);
       if (k < 0.1 && (this.saidBig || 0) < this.world.time) { this.saidBig = this.world.time + 15; this.hud.toast('Слишком крупная — беги', 1.8); }
-      dmg *= k;
+      dmg *= k; kk = k;
       if (dmg > 2) this.fauna.bleed(o.pos, 0.7);
+      if (kind !== 'hnest') this.fx.dealt(o, dmg, k, new THREE.Vector3(o.pos.x - p.pos.x, 0, o.pos.z - p.pos.z).normalize());
     }
     if (kind === 'crab' || kind === 'puffer' || kind === 'moray' || kind === 'corpse') return this.fauna.strike(kind, o, dmg);
     if (kind === 'pack' || kind === 'shadow') this.houses.onPlayerHit(kind, o); // отбила рыбу Дома — долг
@@ -474,6 +482,7 @@ export class SeaGame {
     if (by && by !== 'hunger' && by !== 'abyss' && this.ab?.absorb()) return;
     n *= this.ab ? this.ab.hurtMul() : 1;
     p.shell -= n;
+    if (by && by !== 'hunger' && by !== 'abyss') this.fx.taken(n);
     if (by && by !== 'hunger' && by !== 'abyss') {
       this.fish.state.hurt = 1; this.audio.hurt?.(); this.camera.shake = 0.4; this.sinceHit = 0;
       // чернила: все хищники теряют тебя
@@ -493,6 +502,7 @@ export class SeaGame {
     const p = this.p, e = this.lineage.era2;
     p.satiety = Math.min(100, p.satiety + food.sat);
     p.dna += food.dna;
+    this.fx?.gain(p.pos, food.dna);
     p.growth += food.grow;
     e.eaten++;
     this.stats.eaten++;
