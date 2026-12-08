@@ -453,4 +453,143 @@ export class Cutscenes {
       },
     });
   }
+
+  // ---------------- К-04 «Пожиратель» ----------------
+  k04(L, dev, morgName = 'Морг') {
+    const { scene, camera, player, audio, cradle, renderer, effects } = this;
+    const cam = camera.cam;
+    camera.free = true;
+    const exposure = renderer.gl.toneMappingExposure;
+    const setMood = (m) => { cradle.mood = m; renderer.gl.toneMappingExposure = exposure * (1 - m * 0.4); };
+    const from = cam.position.clone();
+    const base = new THREE.Vector3(0, 0, -118);
+    dev.pos.set(base.x, -32, base.z);
+    dev.heading = 0;
+    dev.show(true);
+    const morg = new CellBody(PALETTES.morg, 11, { detail: 4 });
+    morg.setMutations(['spikes', 'dense', 'dense']);
+    morg.setScale(1.1);
+    morg.mu.uRim.value.set('#5a2a8a');
+    morg.mu.uInner.value.set('#0c0614');
+    for (const sx of [-1, 1]) {
+      const e = sparkMesh('#b070ff');
+      e.position.set(sx * 0.3, 0.3, 0.9); e.rotation.z = sx * -0.35; e.scale.set(0.34, 0.12, 0.32);
+      morg.object.add(e);
+    }
+    const mPos = new THREE.Vector3(11, 0, -101);
+    morg.object.position.copy(mPos);
+    scene.add(morg.object);
+    const look = new THREE.Vector3();
+    const end = () => {
+      scene.remove(morg.object); morg.dispose();
+      dev.show(false); dev.pos.y = -32;
+      setMood(0); cradle.mood = null; cradle.fogOverride = null;
+      camera.free = false;
+      camera.snap(player.pos);
+    };
+    return this.run({
+      length: 24,
+      end,
+      steps: [
+        { t: 0.5, fn: () => this.cine.say(L.voice, '') },
+        { t: 3, fn: () => { this.cine.say(null); audio.tone(34, 7, 'sawtooth', 0.08, 0.6); } },
+        { t: 13, fn: () => this.cine.say(L.morg, morgName) },
+        { t: 20, fn: () => this.cine.say(null) },
+      ],
+      update: (t, dt) => {
+        const k = (a, b) => Math.min(1, Math.max(0, (t - a) / (b - a)));
+        const sm = (x) => x * x * (3 - 2 * x);
+        setMood(0.6);
+        cradle.fogOverride = 0.006;
+        const rise = sm(k(3, 11));
+        dev.pos.y = -32 + rise * 32;
+        dev.update(dt);
+        if (t > 3 && t < 11) camera.shake = 0.4; else camera.shake = 0;
+        if (t > 4 && t < 11 && Math.random() < 0.2) effects.burst(dev.pos.clone().add(new THREE.Vector3(this.rand(-8, 8), -2, this.rand(-3, 6))), '#a35cff', 6, 3, 0.4, 1.2);
+        morg.object.lookAt(cam.position.x, 0, cam.position.z);
+        morg.update(dt, new THREE.Vector3(), 0.1);
+        // камера: от игрока к краю Разлома, потом вверх на гиганта, потом к Моргу
+        const a = sm(k(0, 4));
+        cam.position.lerpVectors(from, new THREE.Vector3(4, 6, -78), a);
+        look.copy(base).setY(-6);
+        const b = sm(k(5, 11));
+        if (b > 0) { cam.position.lerp(new THREE.Vector3(10, 4, -88), b); look.lerp(dev.pos.clone().setY(dev.pos.y + 3), b); }
+        const c = sm(k(12, 14.5));
+        if (c > 0) { cam.position.lerp(mPos.clone().add(new THREE.Vector3(3, 1.6, 6)), c); look.lerp(mPos.clone().lerp(dev.pos, 0.25).setY(1.2), c); }
+        const d = sm(k(19, 24));
+        if (d > 0) cam.position.lerp(new THREE.Vector3(14, 9, -70), d);
+        cam.lookAt(look);
+      },
+    });
+  }
+
+  rand(a, b) { return a + Math.random() * (b - a); }
+
+  // ---------------- К-05 «Порог» ----------------
+  // Клетки рода собираются вместе и становятся одним существом.
+  k05(L, mutations) {
+    const { scene, camera, player, audio, effects } = this;
+    const cam = camera.cam;
+    camera.free = true;
+    const c0 = player.pos.clone();
+    player.body.object.visible = false;
+    const cells = [];
+    const targets = [];
+    for (let ring = 0; ring < 6; ring++) {
+      const z = -2.4 + ring * 1.0;
+      const rr = Math.sin(((ring + 0.6) / 6.2) * Math.PI) * 1.05;
+      const n = ring === 0 || ring === 5 ? 1 : 3;
+      for (let j = 0; j < n; j++) {
+        const a = (j / n) * Math.PI * 2 + ring;
+        targets.push(new THREE.Vector3(Math.cos(a) * rr * (n > 1 ? 1 : 0), Math.sin(a) * rr * 0.8 * (n > 1 ? 1 : 0) + 1.2, z));
+      }
+    }
+    targets.forEach((tg, i) => {
+      const b = new CellBody(PALETTES.player, 30 + i, { detail: 3 });
+      b.setMutations(i === 0 ? mutations : mutations.filter((m) => m !== 'flagellum' && m !== 'tentacles').slice(0, 3));
+      b.setScale(0.62);
+      const a = (i / targets.length) * Math.PI * 2;
+      const start = new THREE.Vector3(Math.cos(a) * 14, 0.5, Math.sin(a) * 14);
+      b.object.position.copy(c0).add(start);
+      scene.add(b.object);
+      cells.push({ b, start, tg, a });
+    });
+    const look = new THREE.Vector3();
+    const end = () => {
+      for (const c of cells) { scene.remove(c.b.object); c.b.dispose(); }
+      player.body.object.visible = true;
+      camera.free = false;
+      camera.snap(player.pos);
+    };
+    return this.run({
+      length: 22,
+      end,
+      steps: [
+        { t: 1, fn: () => audio.bell(392, 0.05) },
+        { t: 7.5, fn: () => { effects.ring(c0.clone().setY(1), '#ffe6b0', 60, 7, 0.6); effects.burst(c0.clone().setY(1.2), '#fff0c8', 50, 4, 0.5, 1.8); [523, 659, 784].forEach((f, i) => setTimeout(() => audio.bell(f, 0.04), i * 260)); } },
+        { t: 9, fn: () => this.cine.say(L.voice1, 'Голос') },
+        { t: 13, fn: () => this.cine.say(L.voice2, 'Голос') },
+        { t: 19, fn: () => this.cine.say(null) },
+      ],
+      update: (t, dt) => {
+        const k = (a, b) => Math.min(1, Math.max(0, (t - a) / (b - a)));
+        const sm = (x) => x * x * (3 - 2 * x);
+        const g = sm(k(1, 7.5));
+        const spin = t * 0.25;
+        cells.forEach((c, i) => {
+          const sp = new THREE.Vector3(Math.cos(c.a + t * 0.6) * 14 * (1 - g * 0.5), 0.5 + g, Math.sin(c.a + t * 0.6) * 14 * (1 - g * 0.5));
+          const tg = c.tg.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), spin);
+          const p = sp.lerp(tg, g);
+          c.b.object.position.copy(c0).add(p);
+          c.b.object.lookAt(c0.x + Math.sin(spin) * 10, c.b.object.position.y, c0.z + Math.cos(spin) * 10);
+          c.b.mu.uPulse.value = t > 7.5 && t < 9 ? 1 : c.b.mu.uPulse.value;
+          c.b.update(dt, new THREE.Vector3(Math.sin(spin), 0, Math.cos(spin)), 0.3 + (1 - g) * 0.5);
+        });
+        const r = 12 - sm(k(0, 10)) * 4;
+        cam.position.set(c0.x + Math.sin(t * 0.18) * r, 4 + sm(k(0, 10)) * 1.5, c0.z + Math.cos(t * 0.18) * r);
+        look.copy(c0).setY(1);
+        cam.lookAt(look);
+      },
+    });
+  }
 }

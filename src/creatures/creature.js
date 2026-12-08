@@ -83,7 +83,7 @@ export class Creature {
     if (this.frozen) {
       // Застывшая: не двигается, не меняется, только мерцает изнутри
       this.vel.set(0, 0, 0);
-      if (this.active) { this.body.object.position.copy(this.pos); this.body.update(0.0001, this.vel, 0); }
+      if (this.active) { this.body.object.position.copy(this.pos); this.body.update(0.0001, this.vel, 0, { age: 0.55 }); }
       return;
     }
     this.cd = Math.max(0, this.cd - dt);

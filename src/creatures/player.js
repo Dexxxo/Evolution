@@ -66,6 +66,7 @@ export class Player {
     if (this.trait) for (const [k, v] of Object.entries(this.trait.fx)) m[k] = (m[k] || 0) + v;
     if (this.bloodMemory) m.shell += 0.15;
     if (this.lineage.scale) m.dnaGain += 0.1; // Чешуя Ваэлора
+    if (this.lineage.rootMark) m.shell += 0.1; // Метка Корней
     if (this.lineage.ep2?.events?.bloom) m.divideCost -= 15; // Цветение
     this.mod = m;
   }

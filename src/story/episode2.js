@@ -148,7 +148,7 @@ export class Episode2 {
     // иней
     const inRift = player.pos.z < -104 && Math.abs(player.pos.x) < 62;
     const b = this.cradle.blightAt(player.pos.x, player.pos.z);
-    let rate = inRift ? 3 : -6;
+    let rate = inRift ? (this.calmRift ? -2 : 3) : -6; // в бою с Пожирателем Разлом не морозит
     if (b > 0) rate = 3 + 14 * b;
     if (rate > 0) rate *= this.frostMul();
     if (!player.dead) player.frost = Math.max(0, Math.min(100, (player.frost || 0) + rate * dt));
@@ -158,7 +158,7 @@ export class Episode2 {
     if (fk > 0.15 && !st.said.frost) { st.said.frost = true; this.hud.toast('«' + this.lines.voice.firstFrost + '»', 4, true); }
     if (fk > 0.6 && !this.warned) { this.warned = true; this.hud.showHint('Иней растёт — уплывай из Разлома. Новая мутация растопит его', 5); }
     if (fk < 0.3) this.warned = false;
-    if (player.frost >= 100 && !player.dead) {
+    if (player.frost >= 100 && !player.dead && !player.god) {
       player.dead = true; player.deathCause = 'frozen'; player.lastHitBy = null;
       this.effects.burst(player.pos, '#a35cff', 40, 2, 0.5, 2);
     }

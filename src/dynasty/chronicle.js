@@ -23,6 +23,7 @@ const KILLER = {
   'Чернильник': (z) => `Загрызена чернильником ${z}`,
   'Колючник': (z) => `Ужалена колючником ${z}`,
   'Родня: Гарра': (z) => `Загрызена багровой роднёй Гарров ${z}`,
+  'Пожиратель': (z) => `Съедена Пожирателем ${z}`,
 };
 const KILLED_ACC = { grabber: 'хваталку', inker: 'чернильника', thorn: 'колючника', bubbler: 'пузырника' };
 
@@ -139,6 +140,7 @@ export function strannikLine(lines, summary, ctx, prev, rng) {
   const h = lines.hall;
   if (ctx.noHeirs) return ctx.relative ? h.relative : h.extinct;
   if (summary.cause === 'frozen' && h.frozen) return h.frozen;
+  if (summary.killer === 'Пожиратель' && h.devourer) return h.devourer;
   if (ctx.houseKill && h.houseKill) return h.houseKill;
   if (ctx.succession && h.succession) return h.succession;
   if (summary.cause === 'shell' && summary.killer === 'Колючник') return h.thorn;

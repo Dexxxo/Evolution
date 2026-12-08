@@ -18,6 +18,7 @@ import { Hall } from './ui/hall.js';
 import { LifeLog, buildSummary, strannikLine } from './dynasty/chronicle.js';
 import { Prologue } from './story/prologue.js';
 import { Episode2 } from './story/episode2.js';
+import { Episode3, seaForm } from './story/episode3.js';
 import { HOUSE_KEYS, HOUSE_TITLE, HOUSE_NAMES, relWord } from './world/houses.js';
 import { Cutscenes } from './story/cutscenes.js';
 import { Cine } from './ui/cine.js';
@@ -33,7 +34,7 @@ function setLoad(p, note) { $('loadFill').style.width = Math.round(p * 100) + '%
 
 async function boot() {
   setLoad(0.1, 'Мир пробуждается…');
-  const [mutationsData, creaturesData, lines, traitsData, k00, lines2] = await Promise.all(['data/mutations.json', 'data/creatures.json', 'data/lines/ep01.json', 'data/traits.json', 'data/cutscenes/k00.json', 'data/lines/ep02.json'].map((u) => fetch(u).then((r) => r.json())));
+  const [mutationsData, creaturesData, lines, traitsData, k00, lines2, lines3] = await Promise.all(['data/mutations.json', 'data/creatures.json', 'data/lines/ep01.json', 'data/traits.json', 'data/cutscenes/k00.json', 'data/lines/ep02.json', 'data/lines/ep03.json'].map((u) => fetch(u).then((r) => r.json())));
   const book = new MutationBook(mutationsData);
 
   const qualityName = store.get('quality', pickDefaultQuality());
@@ -73,6 +74,7 @@ async function boot() {
   const shadow = new Prologue(k00, renderer, audio);
   const cutscenes = new Cutscenes({ scene, camera, player, cradle, effects, audio, cine, renderer });
   const ep2 = new Episode2({ scene, eco: ecosystem, effects, food, cradle, hud, audio, bubbles, lines: lines2, rng, hooks: { scaleFound: () => playScaleVision(), climax: () => playEnding2() } });
+  const ep3 = new Episode3({ scene, eco: ecosystem, effects, cradle, hud, audio, bubbles, lines: lines3, rng, camera, houses: ep2.houses, hooks: { climax: () => playEnding3() } });
   const seen = new Set(store.get('seen', []));
   const markSeen = (id) => { seen.add(id); store.set('seen', [...seen]); };
   const shouldSkip = (id) => settings.skip && seen.has(id);
@@ -265,6 +267,7 @@ async function boot() {
   function beginDeath() {
     S.dying = 1.8;
     ep2.onDeath(player, zoneAt(player.pos.x, player.pos.z));
+    ep3.onDeath();
     S.zoomBefore = camera.zoom;
     player.suck = null;
     audio.death();
@@ -293,7 +296,7 @@ async function boot() {
     const prev = lineageBook[lineageBook.length - 1];
     const firstHall = lineageBook.length === 0;
     lineageBook.push(summary);
-    const line = strannikLine({ ...lines, hall: { ...lines.hall, ...lines2.hall } }, summary, { log, noHeirs: !daughters.length, relative: relatives.length > 0, houseKill: (log.houseKills || 0) > 0, succession: ep2.succeeded }, prev, rng);
+    const line = strannikLine({ ...lines, hall: { ...lines.hall, ...lines2.hall, ...lines3.hall } }, summary, { log, noHeirs: !daughters.length, relative: relatives.length > 0, houseKill: (log.houseKills || 0) > 0, succession: ep2.succeeded }, prev, rng);
 
     await fadeTo(1, 0.9);
     renderer.view(hall.scene, hall.camera);
@@ -346,13 +349,29 @@ async function boot() {
         b.addEventListener('click', () => res(h));
         list.appendChild(b);
       }
+      // род угас — Странник предлагает сделку «Подменыш»
+      const deal = !options.length && !firstHall;
+      $('btnNextLife').textContent = deal ? lines3.deal.refuse : 'Вернуться к началу поколения';
+      if (deal) {
+        sline(lines3.deal.offer);
+        const b = document.createElement('button');
+        b.className = 'heir deal';
+        b.innerHTML = '<span class="hc"></span><h3></h3><p></p><small></small><em></em>';
+        b.querySelector('h3').textContent = lines3.deal.title;
+        b.querySelector('p').textContent = lines3.deal.text;
+        b.querySelector('small').textContent = lines3.deal.price;
+        b.querySelector('em').textContent = lines3.deal.accept;
+        b.addEventListener('click', () => res('deal'));
+        list.appendChild(b);
+      }
       $('btnNextLife').onclick = () => res(null);
       // в кружках карточек — живые модели наследниц
-      cards.showModels([...list.querySelectorAll('.hc')].map((el, i) => ({ el, mutations: player.lineage.mutations, golden: !!options[i].trait?.fx.golden })));
+      cards.showModels([...list.querySelectorAll('.heir:not(.deal) .hc')].map((el, i) => ({ el, mutations: player.lineage.mutations, golden: !!options[i].trait?.fx.golden })));
     });
     cards.hideModels();
     audio.click();
     $('sline').classList.remove('on');
+    if (!options.length && !firstHall) { await wait(200); await sline(picked === 'deal' ? lines3.deal.accepted : lines3.deal.refused, 2600); }
     if (firstHall) { await wait(300); await sline(lines.hall.firstBye, 2200); }
     hallUi.classList.add('hidden');
     await fadeTo(1, 1.0);
@@ -360,7 +379,7 @@ async function boot() {
     renderer.view(scene, camera.cam);
     S.mode = 'play';
     hud.show(true);
-    if (picked) continueAs(picked); else restartGeneration();
+    if (picked === 'deal') changeling(); else if (picked) continueAs(picked); else restartGeneration();
     await fadeTo(0, 1.2);
     saveGame();
   }
@@ -378,6 +397,21 @@ async function boot() {
     for (const d of ecosystem.kin('daughter')) { d.def.behavior = 'relative'; d.def.name = 'Родственница'; d.pickWander(15, 85); }
     log = new LifeLog(player.lineage.generation, false);
     finishRebirth();
+  }
+
+  // Подменыш: чужая клетка, которая считает себя частью рода
+  function changeling() {
+    player.lineage.generation++;
+    player.lineage.rootMark = true;
+    player.lineage.changelings = (player.lineage.changelings || 0) + 1;
+    const tr = rollTrait([]);
+    player.newLife({ trait: tr });
+    const [x, z] = rng.ring(40, 80);
+    player.pos.set(x, 0, z);
+    player.vel.set(0, 0, 0);
+    log = new LifeLog(player.lineage.generation, false);
+    finishRebirth();
+    setTimeout(() => hud.showHint('Метка Корней: под оболочкой темнеют чужие корни. Оболочка крепче на 10%', 6), 3000);
   }
 
   function restartGeneration() {
@@ -424,10 +458,44 @@ async function boot() {
       $('btnHouses').classList.remove('hidden');
       setTimeout(() => hud.toast('Эпизод 2 · Чёрная клетка', 3.5), 400);
     }
+    if (S.epEnding === 2 && player.lineage.ep === 2) {
+      S.epEnding = 0;
+      S.mode = 'cine';
+      hud.show(false);
+      await fadeTo(0, 0.8);
+      ep3.begin(player);
+      await cutscenes.k04(lines3.k04, ep3.dev, ep2.houses.state.morg?.name);
+      S.mode = 'play';
+      hud.show(true);
+      saveGame();
+      return;
+    }
     S.epEnding = 0;
     await fadeTo(0, 1.2);
     saveGame();
   });
+
+  // ---------- эпизод 3: Порог и конец эпохи I ----------
+  async function playEnding3() {
+    saveGame();
+    S.mode = 'cine';
+    hud.show(false);
+    bubbles.clear();
+    await cutscenes.k05(lines3.k05, player.lineage.mutations);
+    await fadeTo(1, 1.2);
+    S.epEnding = 3;
+    const form = lines3.forms[seaForm(player.lineage)];
+    player.lineage.seaForm = form[0];
+    $('epSmall').textContent = 'Эпоха I завершена'; $('epTitle').textContent = 'Колыбель';
+    $('epNext').textContent = 'Далее: эпоха II «Безбрежье» — скоро';
+    $('btnEpContinue').textContent = 'Продолжить жить в Колыбели';
+    $('epStats').textContent = `Твой род станет: ${form[0]}. ${form[1]} · Поколений: ${player.lineage.generation} · мутаций: ${player.lineage.mutations.length}${player.lineage.rootMark ? ' · Метка Корней' : ''}`;
+    lineageBook.push({ title: 'Порог: ' + form[0], lines: ['Род стал многоклеточным.', form[1]] });
+    fillEpBook();
+    $('episodeEnd').classList.remove('hidden');
+    audio.bell(262, 0.06); audio.bell(392, 0.05); audio.bell(523, 0.04);
+    saveGame();
+  }
 
   // ---------- эпизод 2: финал «Чёрная клетка» ----------
   async function playEnding2() {
@@ -448,7 +516,7 @@ async function boot() {
     await fadeTo(1, 1.2);
     S.epEnding = 2;
     $('epSmall').textContent = 'Эпизод 2 завершён'; $('epTitle').textContent = 'Чёрная клетка';
-    $('epNext').textContent = 'Далее: «Пожиратель» — скоро'; $('btnEpContinue').textContent = 'Продолжить жить в Колыбели';
+    $('epNext').textContent = 'Далее: «Пожиратель»'; $('btnEpContinue').textContent = player.lineage.ep === 2 ? 'Начать эпизод 3' : 'Продолжить жить в Колыбели';
     const st = player.lineage.ep2;
     const evs = Object.keys(st.events).filter((k) => st.events[k]).map((k) => lines2.events[k].title);
     $('epStats').textContent = `Поколений в роду: ${player.lineage.generation} · мутаций: ${player.lineage.mutations.length} · события: ${evs.join(', ') || 'нет'} · Чешуя Ваэлора: ${player.lineage.scale ? 'найдена' : 'не найдена'}`;
@@ -539,6 +607,8 @@ async function boot() {
     if (!restart && !S.heirSpoke) { S.heirSpoke = true; setTimeout(() => hud.toast('«Ты вернулась. Другая — и та же.»', 4, true), 2700); }
     if (player.bloodMemory) setTimeout(() => hud.showHint('Кровь помнит: мать дожила до Зрелости — оболочка крепче', 5), 5500);
     ep2.onNewLife(player);
+    if (ep3.active) ep3.onNewLife(player);
+    if (player.lineage.rootMark) player.body.mu.uRim.value.set('#d08a4a');
   }
 
   // ---------- пауза ----------
@@ -631,7 +701,9 @@ async function boot() {
     log = Object.assign(new LifeLog(p.lineage.generation, false), d.log);
     S.divisions = d.s.divisions; S.heirSpoke = d.s.heirSpoke; S.episodeDone = !!d.s.episodeDone; S.edgeWarned = d.s.edgeWarned; Object.assign(S.tut, d.s.tut);
     Object.assign(once, d.once);
-    if (p.lineage.ep === 2 && p.lineage.ep2) { ep2.activate(p, d.ep2); $('btnHouses').classList.remove('hidden'); }
+    if (p.lineage.ep >= 2 && p.lineage.ep2) { ep2.activate(p, d.ep2); $('btnHouses').classList.remove('hidden'); }
+    if (p.lineage.ep === 3 && p.lineage.ep3) ep3.activate(p);
+    if (p.lineage.rootMark) p.body.mu.uRim.value.set('#d08a4a');
   }
   setInterval(saveGame, 60000);
   document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
@@ -647,6 +719,7 @@ async function boot() {
     $('continueNote').classList.remove('hidden');
     $('btnStart').classList.add('ghost');
     if (saved.lineage.ep === 2) $('titleSub').textContent = 'Эпизод 2 · Чёрная клетка';
+    if (saved.lineage.ep === 3) $('titleSub').textContent = 'Эпизод 3 · Пожиратель';
   }
   $('btnContinue').addEventListener('click', () => {
     goLandscape();
@@ -788,6 +861,8 @@ async function boot() {
         if (!S.creaked && Math.hypot(player.pos.x - WORLD.tree.x, player.pos.z - WORLD.tree.z) < 80) { S.creaked = true; audio.creak(); }
         ecosystem.update(wdt, player);
         ep2.update(wdt, player, zone);
+        ep3.update(wdt, player);
+        ep2.calmRift = !!ep3.fight;
         director.update(wdt);
         food.update(wdt, { x: player.pos.x, z: player.pos.z, radius: player.radius, canEat: player.canEat, pull: true }, onEat);
         if (player.dna >= player.dnaNeed && !S.choosing) offerMutation();
@@ -813,7 +888,10 @@ async function boot() {
         if (S.dying <= 0) endLife();
       }
       camera.update(dt, player.pos, player.vel);
-      camera.baseDist = (8 + player.radius * 6 + (player.mod.view || 0) * 20) * (innerHeight < 520 ? 0.8 : 1);
+      // рядом с Пожирателем камера отъезжает, чтобы был виден бой
+      const bossNear = ep3.dev?.body.object.visible ? Math.max(0, 1 - Math.hypot(ep3.dev.pos.x - player.pos.x, ep3.dev.pos.z - player.pos.z) / 45) : 0;
+      S.bossZoom = (S.bossZoom || 0) + ((ep3.fight ? 1 : bossNear) - (S.bossZoom || 0)) * Math.min(1, dt * 1.5);
+      camera.baseDist = (8 + player.radius * 6 + (player.mod.view || 0) * 20) * (innerHeight < 520 ? 0.8 : 1) * (1 + S.bossZoom * 1.3);
       cradle.update(wdt || dt * 0.2, player.pos);
       hud.update(player, dt, ecosystem.kin('daughter'));
     }
@@ -823,7 +901,7 @@ async function boot() {
     render();
   }
   requestAnimationFrame(frame);
-  window.__evo = { player, camera, cradle, food, renderer, S, scene, ecosystem, director, saveGame, snapshot, shadow, cutscenes, playEnding, playEnding2, vision, input, sim, lineageBook, log: () => log, ep2, startEp2: () => { S.episodeDone = true; ep2.begin(player); $('btnHouses').classList.remove('hidden'); } };
+  window.__evo = { player, camera, cradle, food, renderer, S, scene, ecosystem, director, saveGame, snapshot, shadow, cutscenes, playEnding, playEnding2, vision, ep3, input, sim, lineageBook, log: () => log, ep2, startEp2: () => { S.episodeDone = true; ep2.begin(player); $('btnHouses').classList.remove('hidden'); }, startEp3: () => { if (!ep2.active) { S.episodeDone = true; ep2.begin(player); } player.lineage.ep2.done = true; ep3.begin(player); }, playEnding3 };
 }
 
 boot().catch((e) => {

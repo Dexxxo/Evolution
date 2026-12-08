@@ -21,7 +21,7 @@ export class FrostShell {
       this.shards.push(c);
     }
     this.group.visible = false;
-    body.object.add(this.group);
+    (body.root || body.object).add(this.group);
     this.body = body;
     this.k = 0;
   }

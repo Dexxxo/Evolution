@@ -236,6 +236,10 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   background: linear-gradient(180deg, rgba(10,44,52,0.6), rgba(4,20,24,0.9)); display: grid; gap: 6px; align-content: start; text-align: center; transition: transform .2s, border-color .2s; }
 .heir:hover, .heir:focus-visible { transform: translateY(-4px); border-color: var(--gold); }
 .heir .hc { justify-self: center; width: 44px; height: 44px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #a8fff0, #2f9f92 60%, #0d3b40); box-shadow: 0 0 14px rgba(168,255,240,0.5); }
+.heir.deal { border-color: rgba(200,120,58,0.6); background: linear-gradient(160deg, rgba(40,22,10,0.92), rgba(18,10,6,0.95)); max-width: 260px; }
+.heir.deal .hc { background: radial-gradient(circle at 40% 35%, #c8783a, #4a2a14 60%, #120a04); box-shadow: 0 0 16px rgba(200,120,58,0.6); }
+.heir.deal small { color: #e0a070; }
+.heir.deal em { display: block; margin-top: 6px; font-style: normal; font-weight: 600; color: #ffd88a; }
 .heir.gold .hc { background: radial-gradient(circle at 40% 35%, #fff1c4, #d9a64a 60%, #3b2a0d); box-shadow: 0 0 16px rgba(255,216,138,0.8); }
 .heir h3 { margin: 0; font-family: 'Cormorant SC', serif; font-size: 20px; color: var(--gold); }
 .heir p { margin: 0; font-size: 14px; color: var(--ink); }
