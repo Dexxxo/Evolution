@@ -365,6 +365,18 @@ export class SeaGame {
   // реплика рыбы Дома над морем
   news(text) { this.clarity?.news(text); }
 
+  // оглушение с убыванием: одну цель нельзя держать вечно — после ~3 с суммарного оглушения
+  // у неё 6 секунд невосприимчивости (а Тень ещё и отмахивается хвостом)
+  stunTry(o, t) {
+    const now = this.world.time;
+    if ((o.immuneUntil || 0) > now) return false;
+    if (o.size >= 6) t *= 0.5; // крупных оглушить труднее
+    o.stun = Math.max(o.stun || 0, t);
+    o.stunSum = (o.stunSum || 0) + t;
+    if (o.stunSum > 3) { o.stunSum = 0; o.immuneUntil = now + 6 + o.stun; }
+    return true;
+  }
+
   // смерть от укуса игрока: волны, осколки, вспышка, заморозка кадра
   killFx(o, big = 1) {
     this.juice.kill(o.pos, '#ff8a7a', big);
@@ -535,7 +547,7 @@ export class SeaGame {
     if (kind === 'house') { this.quests.onBite(o.key); this.houses.damage(o, dmg); if (!o.alive) { this.quests.onKill('house', o); this.killFx(o, 1.1); } return !o.alive; }
     if (kind === 'hnest') return this.houses.biteNest(o);
     if (kind === 'shadow') {
-      o.hp -= dmg; o.f.state.hurt = 1; o.angry = 15;
+      o.hp -= dmg; o.f.state.hurt = 1; o.angry = 15; o.hits = (o.hits || 0) + 1;
       if (o.hp <= 0) {
         this.eat({ sat: 60, dna: 40, grow: 50 });
         this.hud.toast('Тень повержена', 2.8);
@@ -654,7 +666,7 @@ export class SeaGame {
         const o = a.o, L = this.L;
         const dead = this.strike(a.kind, o, p.biteDmg * L.pierce * (p.size >= 3 ? 1.5 : 1) * this.dmgMul(o, true));
         const st = Math.max(L.stun ? 1.5 : 0, L.iceBite ? 0.5 : 0);
-        if (st && !dead) { o.stun = Math.max(o.stun || 0, st); this.effects.burst(o.pos, L.iceBite && !L.stun ? '#d8f8ff' : '#6ad8ff', 14, 3, 0.3); }
+        if (st && !dead && this.stunTry(o, st)) { this.effects.burst(o.pos, L.iceBite && !L.stun ? '#d8f8ff' : '#6ad8ff', 14, 3, 0.3); }
         this.effects.burst(o.pos, '#ff9a8a', 12, 2.5, 0.3);
         if (a.kind === 'shadow' && !dead) { o.flee = 2.5; if (L.pierce < 2 && !this.saidPierce) { this.saidPierce = true; this.hud.showHint('Тень крепкая. Клыки и рост пробивают её лучше', 5); } }
         if (dead || (a.kind === 'house' && !this.houses.hostile(o))) this.atk = null;

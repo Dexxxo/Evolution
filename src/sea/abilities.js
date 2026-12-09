@@ -67,7 +67,7 @@ export class Abilities {
       const L = g.L, R = L.volley ? 18 : 12, T = L.volley ? 4 : 2.6;
       const list = this.enemies(R);
       for (const e of list) {
-        e.o.stun = T; e.o.f.state.hurt = 1;
+        g.stunTry(e.o, T); e.o.f.state.hurt = 1;
         if (e.kind === 'shadow') { e.o.chasing = false; e.o.flee = 4; }
         if (e.kind === 'house') e.o.chase = false;
       }
@@ -169,7 +169,7 @@ export class Abilities {
     // таран панцирника: кого задел — оглушён и отброшен
     if (key === 'vital' && p.dashT > 0 && this.rammed) {
       for (const e of this.enemies(1.6 + p.radius)) if (!this.rammed.has(e.o)) {
-        this.rammed.add(e.o); g.strike(e.kind, e.o, 6); e.o.stun = Math.max(e.o.stun || 0, 2);
+        this.rammed.add(e.o); g.strike(e.kind, e.o, 6); g.stunTry(e.o, 2);
         e.o.pos.addScaledVector(e.o.pos.clone().sub(p.pos).setY(0).normalize(), 3);
         g.effects.burst(e.o.pos, '#e8d8a0', 16, 3, 0.4); g.camera.shake = 0.3;
       }
@@ -202,7 +202,7 @@ export class Abilities {
         p.turn = 0;
         if (g.strike(e.kind, o, 6 * dt * g.L.pierce * (g.L.strangle ? 2 : 1))) { this.target = null; this.t = 0; return; }
         if (Math.random() < dt * 8) g.effects.burst(o.pos, '#d8f8ff', 3, 1.5, 0.3);
-        if (this.t <= 0) { g.strike(e.kind, o, 8); g.effects.burst(o.pos, '#bff0ff', 24, 3, 0.4); if (o.stun !== undefined) o.stun = 1.5; }
+        if (this.t <= 0) { g.strike(e.kind, o, 8); g.effects.burst(o.pos, '#bff0ff', 24, 3, 0.4); if (o.stun !== undefined) g.stunTry(o, 1.5); }
       } else {
         // присоска: висит на боку цели и пьёт жизнь
         const side = new THREE.Vector3(Math.cos(o.heading || 0), 0, -Math.sin(o.heading || 0));

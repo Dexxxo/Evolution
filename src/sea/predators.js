@@ -82,7 +82,28 @@ export class Shadows {
     return pr.o.alive && !SAFE.has(seaZoneAt(pr.o.pos.x, pr.o.pos.z));
   }
 
-  setState(sh, s, t) { sh.state = s; sh.st = t; }
+  setState(sh, s, t) { sh.state = s; sh.st = t; if (s === 'recover' || s === 'stalk') sh.hits = 0; }
+
+  // удар хвостом: отбрасывает и ранит тех, кто рядом, и сразу снова на охоту
+  thrash(sh) {
+    const g = this.g, p = g.p;
+    sh.hits = 0; sh.angry = 10; sh.flee = 0; sh.stun = 0;
+    sh.immuneUntil = Math.max(sh.immuneUntil || 0, g.world.time + 4); // после рывка — не оглушить
+    sh.f.state.bite = 1;
+    g.juice?.wave(sh.pos, '#ff6a4a', 8, 0.45, 0.2);
+    g.effects.burst(sh.pos, '#ffffff', 24, 5, 0.4);
+    if (g.ab?.target?.o === sh) { g.ab.target = null; g.ab.t = 0; if (g.fish?.u?.uCoil) g.fish.u.uCoil.value = 0; }
+    const d = sh.pos.distanceTo(p.pos);
+    if (d < 7 && !p.dead) {
+      const away = new THREE.Vector3(p.pos.x - sh.pos.x, 0, p.pos.z - sh.pos.z).normalize();
+      p.vel.addScaledVector(away, 16);
+      g.hurt(p.shellMax * 0.12 * g.L.armor, 'Тень', sh);
+      g.camera.shake = 0.7;
+      if (!this.saidThrash) { this.saidThrash = true; g.hud.showHint('Тень отмахнулась хвостом! Долго её не удержать — кусай и отплывай', 5); }
+    }
+    sh.prey = sh.prey || (p.dead ? null : { kind: 'player', o: null });
+    this.setState(sh, 'stalk', 1.2);
+  }
 
   update(dt) {
     const g = this.g, p = g.p;
@@ -103,6 +124,14 @@ export class Shadows {
     const floor = g.world.heightAt(sh.pos.x, sh.pos.z);
     sh.blob.position.set(sh.pos.x, floor + 0.12, sh.pos.z);
     sh.blob.rotation.z = -sh.heading;
+    // оглушение не бесконечно: продержали дольше 2,5 с — вырывается и бьёт хвостом
+    if ((sh.immuneUntil || 0) > g.world.time) sh.stun = 0;
+    if (sh.stun > 0) {
+      sh.stunAcc = (sh.stunAcc || 0) + dt;
+      if (sh.stunAcc > 2.5) { sh.stun = 0; sh.stunAcc = 0; sh.immuneUntil = g.world.time + 6; this.thrash(sh); return; }
+    } else sh.stunAcc = Math.max(0, (sh.stunAcc || 0) - dt * 0.5);
+    // по ней бьют, пока она разворачивается: на третий укус — отмахивается
+    if (sh.state === 'recover' && (sh.hits || 0) >= 3) { this.thrash(sh); return; }
     if (sh.stun > 0) {
       sh.stun = Math.max(0, sh.stun - dt);
       sh.stripe.visible = false;

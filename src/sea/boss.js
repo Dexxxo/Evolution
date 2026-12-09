@@ -72,7 +72,12 @@ export class GreyShadow {
       sh.vel.multiplyScalar(0.8);
       this.gillMat.opacity = 0.6 + 0.4 * Math.sin(g.world.time * 10);
       sh.f.state.hurt = Math.max(sh.f.state.hurt, 0.2);
-      if (sh.stuck <= 0) { sh.state = 'circle'; sh.st = 2; this.gillMat.opacity = 0; g.hud.toast('Седая Тень вырвалась', 1.8); }
+      if (sh.stuck <= 0) {
+        sh.state = 'circle'; sh.st = 1.5; this.gillMat.opacity = 0; g.hud.toast('Седая Тень вырвалась', 1.8);
+        // вырываясь, бьёт хвостом всех рядом
+        g.juice.wave(sh.pos, '#ff6a4a', 12, 0.5, 0.2);
+        if (dP < 9 && !p.dead) { p.vel.addScaledVector(toP.clone().normalize(), 18); g.hurt(p.shellMax * 0.2, 'Седая Тень', sh); g.camera.shake = 0.9; }
+      }
     } else {
       this.gillMat.opacity = Math.max(0, this.gillMat.opacity - dt * 2);
       const safe = SAFE.has(zP) || p.dead;
