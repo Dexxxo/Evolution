@@ -157,7 +157,7 @@ export class Shadows {
         sh.stripe.rotation.z = Math.atan2(sh.dir.x, sh.dir.z);
         this.telegraphMat.opacity = 0.18 + 0.27 * Math.abs(Math.sin(g.world.time * 14));
         sh.f.state.bite = Math.max(sh.f.state.bite, 0.6);
-        if (sh.st <= 0) { this.setState(sh, 'charge', 0.9); sh.stripe.visible = false; g.audio.tone?.(90, 0.4, 'sawtooth', 0.06, 0.5); }
+        if (sh.st <= 0) { g.juice?.wave(sh.pos, '#ff3a1a', 5, 0.35, 0.2); this.setState(sh, 'charge', 0.9); sh.stripe.visible = false; g.audio.tone?.(90, 0.4, 'sawtooth', 0.06, 0.5); }
         break;
       }
       case 'charge': {
@@ -170,6 +170,7 @@ export class Shadows {
           if (g.decoy && g.decoy.pos.distanceTo(mouth) < 3) { g.decoy.t = 0; this.setState(sh, 'recover', 2); break; }
           if (!p.dead && !g.cine && mouth.distanceTo(p.pos) < 2.2 + p.radius) {
             g.hurt(p.shellMax * 0.4 * L.armor, 'Тень', sh);
+            g.hitstop = Math.max(g.hitstop || 0, 0.1); g.camera.shake = 0.9; g.juice?.glow(p.pos, '#ff3a1a', 4, 0.3);
             p.slowT = 1;
             g.camera.shake = 0.8;
             g.effects.burst(p.pos, '#ff3a2a', 26, 4, 0.5);

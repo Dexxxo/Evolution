@@ -100,7 +100,7 @@ export class GreyShadow {
         sh.stripe.rotation.z = Math.atan2(sh.dir.x, sh.dir.z);
         sh.stripe.material.opacity = 0.2 + 0.3 * Math.abs(Math.sin(g.world.time * 16));
         sh.f.state.bite = Math.max(sh.f.state.bite, 0.8);
-        if (sh.st <= 0) { sh.state = 'charge'; sh.st = 1.3; sh.stripe.visible = false; sh.heading = Math.atan2(sh.dir.x, sh.dir.z); g.audio.tone?.(70, 0.6, 'sawtooth', 0.07, 0.5); }
+        if (sh.st <= 0) { g.juice.wave(sh.pos, '#ff3a1a', 6, 0.4, 0.2); sh.state = 'charge'; sh.st = 1.3; sh.stripe.visible = false; sh.heading = Math.atan2(sh.dir.x, sh.dir.z); g.audio.tone?.(70, 0.6, 'sawtooth', 0.07, 0.5); }
       } else if (sh.state === 'charge') {
         // бросок по прямой: не сворачивает
         sh.vel.set(sh.dir.x * 30, 0, sh.dir.z * 30);
@@ -108,6 +108,7 @@ export class GreyShadow {
         if (this.hitRibs()) {
           sh.stuck = sh.rage ? 4.5 : 6; sh.state = 'stuck'; sh.vel.set(0, 0, 0);
           g.camera.shake = 1;
+          g.juice.wave(sh.pos, '#ffffff', 10, 0.6, 0.25); g.juice.wave(sh.pos, '#ffd8a0', 18, 1, 0.1); g.juice.glow(sh.pos, '#ffd8a0', 6, 0.5); g.hitstop = 0.12;
           g.effects.burst(sh.pos, '#e8e0d0', 40, 5, 0.6, 1.4);
           g.hud.toast('Застряла в рёбрах! Жабры открыты — кусай!', 2.6);
           g.audio.tone?.(55, 1, 'square', 0.08, 0.4);
@@ -185,6 +186,7 @@ export class GreyShadow {
     g.fauna?.addCorpse(body, this.pos, 6, 120);
     g.effects.burst(this.pos, '#ffffff', 60, 6, 0.8, 2);
     g.effects.ring(this.pos, '#ffe08a', 80, 12, 1);
+    g.juice.kill(this.pos, '#ffe08a', 3); g.hitstop = 0.25; g.camera.shake = 1.2;
     this.f.object.visible = false;
     this.bar(false);
     e.greyDead = true;

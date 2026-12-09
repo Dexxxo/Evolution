@@ -231,7 +231,7 @@ export class Ecosystem {
     const dmg = p.biteDamage() * (full ? 1 : 0.35);
     if (!full) this.emit('weakBite', c);
     c.aggro = 8;
-    this.emit('playerBite', c);
+    this.emit('playerBite', c, dmg, full);
     this.effects.burst(c.pos, c.founder ? '#ffffff' : '#ffb0a0', 8, 2.5, 0.28);
     if (c.founder) { c.vel.addScaledVector(toC, 6); this.emit('bitFounder', c); }
     else if (c.damage(dmg)) this.kill(c, p);

@@ -30,6 +30,8 @@ import { DEV_R } from './creatures/devourer.js';
 import { HOUSE_KEYS, HOUSE_TITLE, HOUSE_NAMES, relWord } from './world/houses.js';
 import { Quests } from './story/quests.js';
 import { CradleEvents } from './story/cradleEvents.js';
+import { Juice } from './world/juice.js';
+import { SeaFx } from './sea/fx.js';
 import { Cutscenes } from './story/cutscenes.js';
 import { Cine } from './ui/cine.js';
 
@@ -108,6 +110,10 @@ async function boot() {
   let log = new LifeLog(1, true);
   const once = {};
   const onceHint = (k, text, sec = 6) => { if (once[k]) return; once[k] = true; hud.showHint(text, sec); };
+  // ---------- сочность Колыбели: волны, вспышки, числа урона, заморозка кадра ----------
+  const juice = new Juice(scene, effects);
+  const cfxA = { camera, get p() { return player; }, world: { get time() { return S.time; } }, get fish() { return player.body; }, effects, audio, hud, hitstop: 0 };
+  const cfx = new SeaFx(cfxA);
   ecosystem.on('playerHurt', (c) => {
     audio.hurt(); camera.shake = 0.55; buzz(70);
     if (c.key === 'grabber') onceHint('grabber', 'Хваталки охотятся на маленьких. Уплывай к золотому свету — туда они не суются', 7);
@@ -119,8 +125,14 @@ async function boot() {
     const what = need.map((n) => n === 'size2' ? 'подрасти' : n.split('|').map((id) => book.byId[id]?.name || id).join(' или ')).join(' и ');
     onceHint('weak_' + c.key, `${c.name}: укус слабый, она крепкая. Чтобы прокусить как следует — ${what}`, 6);
   });
-  ecosystem.on('playerBite', (c) => {
+  ecosystem.on('playerBite', (c, dmg, full) => {
     audio.bite(); log.bites++;
+    const dir = new THREE.Vector3(c.pos.x - player.pos.x, 0, c.pos.z - player.pos.z).normalize();
+    cfx.dealt(c, dmg || 0, full ? 1 : 0.05, dir);
+    juice.hit(c.pos, full ? '#ffffff' : '#b8c8d0', full ? Math.min(1, (dmg || 0) / 12) : 0.15);
+    juice.punch(c.body?.object, full ? 0.32 : 0.12);
+    juice.punch(player.body.object, 0.14, 0.15);
+    camera.shake = Math.max(camera.shake, full ? 0.18 : 0.06);
     if (ep2.active) ep2.houses.onBite(c);
     if (ep2.active) questsI.onBite(c.house || (c.founder ? c.key : null));
     if (c.def.behavior === 'hunter' && ecosystem.kin('daughter').some((d) => d.pos.distanceTo(c.pos) < 6)) log.protectedDaughter = true;
@@ -129,6 +141,8 @@ async function boot() {
   ecosystem.on('killed', (c, by) => {
     if (ep2.active) { ep2.houses.onKilled(c, by, player); if (by === player && c.house && c.house !== 'morg') log.houseKills = (log.houseKills || 0) + 1; }
     if (by === player && ep2.active) questsI.onKill(c.house ? 'house' : c.def.behavior, c);
+    if (by === player) { juice.kill(c.pos, '#ff9a8a', Math.max(0.7, c.radius * 1.2)); cfxA.hitstop = Math.max(cfxA.hitstop, 0.06); camera.shake = Math.max(camera.shake, 0.35); }
+    else if (c.alive === false && c.pos.distanceTo(player.pos) < 30) juice.wave(c.pos, '#ff9a8a', 3, 0.4, 0.2);
     if (by === player) { player.kills++; log.kills[c.key] = (log.kills[c.key] || 0) + 1; audio.kill(); onceHint('meat', 'Останки — тоже еда. Подбери их', 5); }
     if (c.kin && by && c.def.behavior === 'daughter') log.daughtersLost++;
     if (c.kin && by) { audio.kinLost(); buzz([60, 60, 120]); hud.toast(c.def.behavior === 'daughter' ? 'Дочь погибла' : 'Родственница погибла', 2.6); player.lostDaughters = (player.lostDaughters || 0) + 1; }
@@ -316,6 +330,9 @@ async function boot() {
   function onEat(kind, f, at) {
     const grew = player.feed(f);
     ep2.onEat(kind);
+    juice.wave(at, kind === 'algae' ? '#8dff9a' : kind === 'meat' ? '#ffb08a' : '#ffe39a', 1.6, 0.3, 0.3);
+    juice.punch(player.body.object, 0.1, 0.16);
+    if (kind === 'meat') cfx.gain(at, f.dna);
     if (ep2.active) questsI.onEat(kind);
     log.ate[kind] = (log.ate[kind] || 0) + 1;
     if (player.size === 3) log.maturity = true;
@@ -344,6 +361,7 @@ async function boot() {
         S.choosing = false;
         player.dna = 0;
         player.addMutation(m.id);
+        juice.wave(player.pos, '#ffd88a', 10, 0.9, 0.1); juice.wave(player.pos, '#ffffff', 4, 0.4, 0.3); juice.glow(player.pos, '#ffd88a', 5, 0.8); juice.punch(player.body.object, 0.4, 0.5);
         ep2.onMutate();
         log.mutations.push(m.id); log.firstOfLine.push(m.id);
         setTimeout(saveGame, 100);
@@ -383,6 +401,8 @@ async function boot() {
     player.body.state.bite = 0.6;
     player.body.mu.uPulse.value = 1;
     effects.ring(player.pos, '#a8fff0', 36, 4, 0.45);
+    juice.wave(player.pos, '#a8fff0', 5, 0.5, 0.2); juice.punch(player.body.object, 0.35, 0.35); juice.punch(d.body?.object, 0.4, 0.35);
+    S.lastShell = player.shell;
     audio.divide();
     bubbles.say(d, 'Дочь', d.trait.name, d.trait.fx.golden ? '#ffd88a' : '#a8fff0', 3);
     S.divisions = (S.divisions || 0) + 1;
@@ -1365,7 +1385,24 @@ async function boot() {
 
     if (input.consume('pause') && S.mode === 'play' && !S.choosing && !S.lifeEnded) setPause(!S.paused);
     const frozen = S.paused || S.choosing || S.lifeEnded || S.dying > 0 || (S.mode !== 'title' && isPortrait());
-    const wdt = frozen ? 0 : dt;
+    let wdt = frozen ? 0 : dt;
+    // заморозка кадра на сильных ударах
+    if (cfxA.hitstop > 0 && !sea.active) { cfxA.hitstop -= dt; wdt *= 0.08; }
+    if (!sea.active && S.mode !== 'title') {
+      juice.update(dt);
+      if (S.mode === 'play') {
+        cfx.update(dt);
+        juice.wake(wdt, player.pos, player.heading, player.vel.length(), player.radius, '#e8fff8');
+        // урон по клетке: число, красные края, толчок тела
+        if (S.lastShell !== undefined && player.shell < S.lastShell - 0.4 && !player.dead) {
+          const n = S.lastShell - player.shell;
+          cfx.taken(n);
+          juice.punch(player.body.object, 0.28, 0.25);
+          juice.wave(player.pos, '#ff4a3a', 2.5, 0.3, 0.25);
+        }
+        S.lastShell = player.shell;
+      }
+    }
 
     if (S.fade) {
       S.fade.t += dt;

@@ -17,6 +17,7 @@ import { SeaFx } from './fx.js';
 import { Quests } from '../story/quests.js';
 import { SeaEvents } from './events.js';
 import { GreyShadow } from './boss.js';
+import { Juice } from '../world/juice.js';
 import { SEA_HOUSE_COLOR } from './seaHouses.js';
 
 // размер Домов в море (их эволюция идёт своим темпом)
@@ -78,6 +79,7 @@ export class SeaGame {
       this.quests = this.makeQuests();
       this.events = new SeaEvents(this);
       this.boss = new GreyShadow(this);
+      this.juice = new Juice(this.world.scene, this.effects, this.camera.cam);
     }
     this.predators.build();
     this.brood.reset(heir);
@@ -192,6 +194,7 @@ export class SeaGame {
     p.biteDmg = st.bite + L.bite;
     p.mod.sucker = this.form === 'parasite' || L.sucker;
     this.fx.grow(name);
+    this.juice.wave(this.p.pos, '#7ff7ff', 12, 1, 0.1); this.juice.wave(this.p.pos, '#ffffff', 5, 0.45, 0.3); this.juice.glow(this.p.pos, '#7ff7ff', 6, 0.9); this.juice.punch(this.fish.object, 0.4, 0.6);
   }
 
   makePlayer(e) {
@@ -256,6 +259,7 @@ export class SeaGame {
     const p = this.p, W = this.world;
     // заморозка кадра на сильном ударе: эффекты идут в реальном времени, мир — почти стоит
     this.fx.update(dt);
+    this.juice.update(dt);
     if (this.hitstop > 0) { this.hitstop -= dt; dt *= 0.08; }
     // атака
     this.held = !!actions.held;
@@ -289,6 +293,7 @@ export class SeaGame {
       p.vel.x += (dir.x * sp - p.vel.x) * Math.min(1, dt * 3);
       p.vel.z += (dir.z * sp - p.vel.z) * Math.min(1, dt * 3);
       p.pos.x += p.vel.x * dt; p.pos.z += p.vel.z * dt;
+      this.juice.wake(dt, p.pos, p.heading, Math.hypot(p.vel.x, p.vel.z), p.radius * 1.2);
       const r = Math.hypot(p.pos.x, p.pos.z);
       if (r > SEA.radius - 22) { p.pos.x *= (SEA.radius - 22) / r; p.pos.z *= (SEA.radius - 22) / r; }
       // высота: держится над дном
@@ -359,6 +364,13 @@ export class SeaGame {
 
   // реплика рыбы Дома над морем
   news(text) { this.clarity?.news(text); }
+
+  // смерть от укуса игрока: волны, осколки, вспышка, заморозка кадра
+  killFx(o, big = 1) {
+    this.juice.kill(o.pos, '#ff8a7a', big);
+    this.hitstop = Math.max(this.hitstop || 0, 0.05 + big * 0.02);
+    this.camera.shake = Math.max(this.camera.shake || 0, 0.25 + big * 0.15);
+  }
 
   // поручения Домов моря
   makeQuests() {
@@ -497,6 +509,7 @@ export class SeaGame {
       const w = this.L.swallow ? 1.6 : 1;
       this.eat({ sat: 9 * w, dna: 5, grow: 6 * w });
       this.effects.burst(o.pos, '#ffe0c0', 10, 2.5, 0.3);
+      this.juice.wave(o.pos, '#ffe0c0', 1.8, 0.3, 0.3); this.juice.punch(this.fish.object, 0.12, 0.16);
       return true;
     }
     if (kind !== 'fish') dmg *= this.dmgMul(o, false);
@@ -511,18 +524,22 @@ export class SeaGame {
       dmg *= k; kk = k;
       if (dmg > 2) this.fauna.bleed(o.pos, 0.7);
       if (kind !== 'hnest') this.fx.dealt(o, dmg, k, new THREE.Vector3(o.pos.x - p.pos.x, 0, o.pos.z - p.pos.z).normalize());
+      this.juice.hit(o.pos, k < 0.1 ? '#b8c8d0' : '#ffffff', k < 0.1 ? 0.15 : Math.min(1, dmg / 20));
+      if (k >= 0.1) this.juice.punch(o.f?.object, Math.min(0.35, 0.12 + dmg / 60));
+      this.camera.shake = Math.max(this.camera.shake || 0, k < 0.1 ? 0.05 : Math.min(0.35, 0.1 + dmg / 60));
     }
-    if (kind === 'crab' || kind === 'puffer' || kind === 'moray' || kind === 'corpse') { const dead = this.fauna.strike(kind, o, dmg); if (dead && kind !== 'corpse') this.quests.onKill(kind, o); return dead; }
+    if (kind === 'crab' || kind === 'puffer' || kind === 'moray' || kind === 'corpse') { const dead = this.fauna.strike(kind, o, dmg); if (dead && kind !== 'corpse') { this.quests.onKill(kind, o); this.killFx(o, 0.8); } return dead; }
     if (kind === 'pack' || kind === 'shadow') this.houses.onPlayerHit(kind, o); // отбила рыбу Дома — долг
     if (kind === 'boss') { this.boss.damage(dmg); return !o.alive; }
-    if (kind === 'pack') { this.life.damage(o, dmg); if (!o.alive) this.quests.onKill('pack', o); return !o.alive; }
-    if (kind === 'house') { this.quests.onBite(o.key); this.houses.damage(o, dmg); if (!o.alive) this.quests.onKill('house', o); return !o.alive; }
+    if (kind === 'pack') { this.life.damage(o, dmg); if (!o.alive) { this.quests.onKill('pack', o); this.killFx(o, o.leader ? 1.3 : 1); } return !o.alive; }
+    if (kind === 'house') { this.quests.onBite(o.key); this.houses.damage(o, dmg); if (!o.alive) { this.quests.onKill('house', o); this.killFx(o, 1.1); } return !o.alive; }
     if (kind === 'hnest') return this.houses.biteNest(o);
     if (kind === 'shadow') {
       o.hp -= dmg; o.f.state.hurt = 1; o.angry = 15;
       if (o.hp <= 0) {
         this.eat({ sat: 60, dna: 40, grow: 50 });
         this.hud.toast('Тень повержена', 2.8);
+        this.killFx(o, 2.2);
         this.news('Убила Тень');
         this.effects.burst(o.pos, '#ff9a8a', 40, 4, 0.6);
         this.lineage.era2.blood = (this.lineage.era2.blood || 0) + 3;
@@ -545,6 +562,7 @@ export class SeaGame {
     if (by && by !== 'hunger' && by !== 'abyss' && this.ab?.absorb()) return;
     n *= this.ab ? this.ab.hurtMul() : 1;
     p.shell -= n;
+    if (by && by !== 'hunger' && by !== 'abyss' && n > 0.5) { this.juice.punch(this.fish.object, 0.3, 0.25); this.juice.wave(p.pos, '#ff4a3a', 2.5 + Math.min(4, n / 6), 0.3, 0.25); }
     if (by && by !== 'hunger' && by !== 'abyss') this.fx.taken(n);
     if (by && by !== 'hunger' && by !== 'abyss') {
       this.fish.state.hurt = 1; this.audio.hurt?.(); this.camera.shake = 0.4; this.sinceHit = 0;
