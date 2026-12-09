@@ -245,7 +245,7 @@ export class SeaHouses {
           m.flashCd = 12; g.flash = 1; p.slowT = Math.max(p.slowT || 0, 1.5);
           g.effects.burst(m.pos, '#ffffff', 20, 4, 0.4);
         }
-        if (dP < 1.4 + p.radius && m.cd <= 0) {
+        if (m.cd <= 0 && g.mouthReach(m, 0.9 + p.radius, m.R * 0.9)) {
           m.cd = 1.6; m.f.state.bite = 1;
           let dmg = m.bite;
           if (m.key === 'garr' && st.tier >= 3 && p.shell < p.shellMax * 0.5) dmg *= 1.5; // кровавый след

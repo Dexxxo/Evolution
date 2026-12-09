@@ -342,6 +342,17 @@ export class SeaGame {
   // реплика рыбы Дома над морем
   news(text) { this.clarity?.news(text); }
 
+  // кусать можно только пастью: пасть впереди тела и смотрит на жертву
+  mouthReach(m, reach, len = 0.9) {
+    const p = this.p;
+    const fx = Math.sin(m.heading), fz = Math.cos(m.heading);
+    const mx = m.pos.x + fx * len, mz = m.pos.z + fz * len;
+    const dx = p.pos.x - mx, dz = p.pos.z - mz;
+    if (dx * dx + dz * dz > reach * reach || Math.abs(p.pos.y - m.pos.y) > reach + 1) return false;
+    const tx = p.pos.x - m.pos.x, tz = p.pos.z - m.pos.z, d = Math.hypot(tx, tz) || 1;
+    return (tx * fx + tz * fz) / d > 0.35;
+  }
+
   say(name, color, text) {
     const el = document.getElementById('say');
     if (!el) return;

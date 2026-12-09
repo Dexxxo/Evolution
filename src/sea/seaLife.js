@@ -337,8 +337,8 @@ export class SeaLife {
       if (m.state === 'dart') {
         target = prey; sp = 11.5;
         m.f.state.bite = Math.max(m.f.state.bite, 0.8); // открытая пасть — знак атаки
-        const reach = 1.1 + p.radius;
-        if (Math.hypot(m.pos.x - p.pos.x, m.pos.z - p.pos.z) < reach && !p.dead) {
+        const reach = 0.7 + p.radius;
+        if (!p.dead && g.mouthReach(m, reach, m.leader ? 1 : 0.8)) {
           m.f.state.bite = 1;
           g.hurt(5 * L.armor, 'Свора', m);
           g.effects.burst(p.pos, '#ff6a5a', 10, 2.5, 0.3);

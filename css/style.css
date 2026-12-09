@@ -6,6 +6,7 @@ COLOUR and TYPE: глубокий бирюзовый мрак, золото Ис
 LAYOUT: показатели по краям, центр свободен для клетки; на телефоне крупные цели под пальцы
 */
 :root {
+  color-scheme: dark only; /* не даём «тёмному режиму» браузера перекрашивать полоски в чёрный */
   --ink: #e9fbf7;
   --ink-dim: #9fc9c4;
   --gold: #ffd88a;
@@ -504,3 +505,5 @@ html.text-large .meet p { font-size: 14.5px; }
 /* красные края экрана при ранении */
 .hit-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; z-index: 3;
   background: radial-gradient(ellipse at center, rgba(255,0,0,0) 45%, rgba(200,10,10,0.55) 80%, rgba(150,0,0,0.85) 100%); }
+
+html, body, .bar i, .tbar s, .meet, .fxn { forced-color-adjust: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
