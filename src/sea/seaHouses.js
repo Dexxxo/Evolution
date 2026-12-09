@@ -86,8 +86,18 @@ export class SeaHouses {
   rel(key) { const r = this.g.lineage.rel || {}; return r[key] ?? (key === 'morg' ? -20 : 0); }
   change(key, d) {
     const r = (this.g.lineage.rel ||= { garr: 0, silve: 0, ardan: 0, tzarra: 0, morg: -20 });
-    r[key] = Math.max(-100, Math.min(100, (r[key] ?? 0) + d));
+    const before = r[key] ?? 0;
+    r[key] = Math.max(-100, Math.min(100, before + d));
+    // отношения видно: число над рыбой Дома (или над игроком) в цвете Дома
+    const real = Math.round(r[key] - before), g = this.g;
+    if (real && g.fx && !g.p?.dead) {
+      let at = g.p.pos, bd = 30;
+      for (const m of this.members) if (m.alive && m.key === key && !m.hunter) { const dd = m.pos.distanceTo(g.p.pos); if (dd < bd) { bd = dd; at = m.pos; } }
+      g.fx.num(at.clone().setY(at.y + 1.2), `${real > 0 ? '+' : '−'}${Math.abs(real)} ${this.lines.title[key]}`, 'rel', 0.85, SEA_HOUSE_COLOR[key]);
+    }
   }
+  // союзник: дружит (от +15) или в долгу перед родом, и сейчас не враждует
+  isAlly(key) { return !this.hostile({ key }) && (this.rel(key) >= 15 || this.state(key).debt); }
   headName(key) { return this.g.houseNames?.[key] || this.lines.title[key]; }
   name(m) {
     if (m.hunter) return this.lines.hunter[m.key];
@@ -110,7 +120,7 @@ export class SeaHouses {
     }
     return best;
   }
-  gift(key) {
+  gift(key, m) {
     const st = this.state(key), g = this.g;
     const hostile = st.feud || this.hostile({ key });
     if (hostile) {
@@ -122,7 +132,42 @@ export class SeaHouses {
       return 'peace';
     }
     this.change(key, { garr: 6, silve: 10, ardan: 15, tzarra: 10, morg: 10 }[key]);
+    // дружному Дому подарок — повод поплыть вместе
+    if (m && this.rel(key) >= 30 && this.startEscort(m)) return 'escort';
     return 'gift';
+  }
+
+  // ---------- рыба Дома плывёт с тобой ----------
+  canEscort(m) {
+    const g = this.g;
+    if (!m || !m.alive || m.head || m.hunter || m.escort || m.key === 'tzarra') return false;
+    if (m.key === 'morg' && !g.L.blight) return false;
+    if (this.hostile(m) || this.state(m.key).feud) return false;
+    if (this.members.some((x) => x.escort && x.alive && x.key === m.key)) return false;
+    return this.members.filter((x) => x.escort && x.alive).length < 2;
+  }
+  startEscort(m) {
+    const g = this.g;
+    if (!this.canEscort(m)) return false;
+    const n = this.members.filter((x) => x.escort && x.alive).length;
+    m.escort = { until: g.world.time + 240, slot: n ? -1 : 1 };
+    m.chase = false; m.flee = 0;
+    g.say(this.name(m), SEA_HOUSE_COLOR[m.key], this.lines.escortJoin[m.key]);
+    g.news(fill(this.lines.escortNews, { name: this.name(m) }));
+    g.effects.ring(m.pos, SEA_HOUSE_COLOR[m.key], 18, 2.5, 0.5);
+    if (!g.lineage.era2.saidEscort) { g.lineage.era2.saidEscort = true; setTimeout(() => g.hud.showHint(this.lines.escortHint, 8), 2600); }
+    return true;
+  }
+  endEscort(m, happy) {
+    const g = this.g;
+    if (!m.escort) return;
+    m.escort = null;
+    this.escortNext[m.key] = g.world.time + 150;
+    m.wander.copy(this.homes[m.key]);
+    if (happy && m.alive) {
+      g.say(this.name(m), SEA_HOUSE_COLOR[m.key], this.lines.escortBye[m.key]);
+      this.change(m.key, 5);
+    }
   }
   remember(key, ev) { this.state(key).mem.push({ ...ev, said: false, gen: this.g.lineage.generation }); }
 
@@ -130,6 +175,8 @@ export class SeaHouses {
   reset() {
     this.greeted = new Set();
     this.once = new Set();
+    this.escortNext ||= {};
+    this.thankT = {};
     for (const m of this.members) { this.g.world.scene.remove(m.f.object); m.f.dispose(); }
     this.members = [];
     for (const key of KEYS) this.build(key);
@@ -246,8 +293,16 @@ export class SeaHouses {
       // кровная обида: если родитель далеко, охотники идут к его малькам
       let fryRaid = null;
       if (m.hunter && m.feud && dP > 45) fryRaid = this.nearestFry(m.pos);
-      const guard = !m.chase && st.debt && fromHome < 45 && this.foeOfPlayer(m.pos);
-      if (m.flee > 0 || (!m.hunter && m.key === 'silve' && this.rel('silve') < 0 && dP < 5)) {
+      // спутник: срок вышел — домой
+      if (m.escort && (g.world.time > m.escort.until || p.dead)) this.endEscort(m, !p.dead);
+      // сами предлагают поплыть вместе, если дружба крепкая
+      if (!m.escort && !g.cine && !p.dead && dP < 6 && this.rel(m.key) >= 40 && (this.escortNext[m.key] || 0) < g.world.time && this.canEscort(m)) this.startEscort(m);
+      // Тень охотится на эту рыбу — уходит
+      const stalker = m.key !== 'tzarra' && g.shadows.find((sh) => sh.prey?.o === m && sh.state !== 'patrol' && sh.pos.distanceTo(m.pos) < 24);
+      const foe = !m.chase && !m.hunter && !stalker ? this.foeFor(m, dP, fromHome) : null;
+      if (stalker && !m.chase) {
+        target = m.pos.clone().add(m.pos.clone().sub(stalker.pos).setY(0).normalize().multiplyScalar(12)); sp = d.speed * 1.25;
+      } else if (m.flee > 0 || (!m.hunter && m.key === 'silve' && this.rel('silve') < 0 && dP < 5)) {
         target = m.pos.clone().add(m.pos.clone().sub(p.pos).setY(0).normalize().multiplyScalar(10)); sp = d.speed;
       } else if (fryRaid) {
         target = fryRaid.m.pos; sp = d.speed; ty = fryRaid.m.pos.y;
@@ -280,12 +335,26 @@ export class SeaHouses {
           if (g.L.thorns) this.damage(m, g.L.thorns);
         }
         if (dP < 5) m.f.state.bite = Math.max(m.f.state.bite, 0.6);
-      } else if (guard) {
-        // долг: прикрывают род игрока у своей территории
-        const e = guard;
-        target = e.pos; sp = d.speed; ty = e.pos.y;
-        if (!this.once.has('guard' + m.key)) { this.once.add('guard' + m.key); g.say(this.name(m), SEA_HOUSE_COLOR[m.key], this.lines.guard[m.key]); }
-        if (m.pos.distanceTo(e.pos) < 1.8 && m.cd <= 0) { m.cd = 1.2; m.f.state.bite = 1; g.life.damage(e, m.bite, true); g.effects.burst(e.pos, '#ff9a8a', 8, 2, 0.3); }
+      } else if (foe) {
+        // бой: защищают своих и дом, а союзники — ещё и тебя
+        const o = foe.o;
+        target = o.pos; sp = d.speed * 1.15; ty = o.pos.y;
+        if (foe.forPlayer && !this.once.has('guard' + m.key)) { this.once.add('guard' + m.key); g.say(this.name(m), SEA_HOUSE_COLOR[m.key], this.lines.guard[m.key]); }
+        const reach = (foe.kind === 'shadow' ? 3.2 : 1.3) + m.R * 0.5;
+        if (m.cd <= 0 && m.pos.distanceTo(o.pos) < reach) {
+          m.cd = 1.25; m.f.state.bite = 1;
+          const dead = g.allyHit(foe.kind, o, m.bite, m.pos);
+          if (!dead && foe.kind === 'pack') o.foe = { kind: 'house', o: m };
+        }
+        if (m.pos.distanceTo(o.pos) < 4) m.f.state.bite = Math.max(m.f.state.bite, 0.5);
+      } else if (m.escort) {
+        // спутник держится сбоку от игрока
+        const h = p.heading || 0, side = m.escort.slot;
+        const slot = new THREE.Vector3(p.pos.x - Math.sin(h) * 2 + Math.cos(h) * side * 3.2, 0, p.pos.z - Math.cos(h) * 2 - Math.sin(h) * side * 3.2);
+        target = slot; ty = p.pos.y;
+        const far = Math.hypot(slot.x - m.pos.x, slot.z - m.pos.z);
+        sp = far > 10 ? d.speed * 1.8 : far > 3 ? d.speed * 1.2 : Math.max(2, p.vel.length());
+        m.hunger = 0;
       } else if (m.key === 'tzarra') {
         const a = t * 0.15 + (m.head ? 0 : 3);
         m.wander.set(home.x + Math.cos(a) * 4, 0, home.z + Math.sin(a) * 4);
@@ -349,14 +418,67 @@ export class SeaHouses {
     return best;
   }
 
-  // кто сейчас охотится на игрока рядом с этой точкой (для долга)
-  foeOfPlayer(at) {
+  // с кем драться этой рыбе Дома: кто напал на неё, свора у дома и кладки,
+  // а союзникам — те, кто нападает на игрока, и та, кого кусает игрок
+  foeFor(m, dP, fromHome) {
     const g = this.g, p = g.p;
+    const a = m.attacker;
+    if (a && (!a.alive || a.pos.distanceTo(m.pos) > 16)) m.attacker = null;
+    if (m.attacker) return { kind: 'pack', o: m.attacker };
+    const ally = !!m.escort || (this.isAlly(m.key) && !p.dead && !g.cine);
+    const home = this.homes[m.key], nest = this.nests.find((n) => n.key === m.key);
+    let best = null, bd = 1e9;
     for (const pk of g.life.packs) {
-      if (pk.mode !== 'hunt') continue;
-      for (const e of pk.members) if (e.alive && e.pos.distanceTo(at) < 16 && e.pos.distanceTo(p.pos) < 14) return e;
+      if (pk.mode === 'flee') continue;
+      for (const e of pk.members) {
+        if (!e.alive) continue;
+        const d = e.pos.distanceTo(m.pos);
+        if (d > 24 || d >= bd) continue;
+        const atHome = Math.hypot(e.pos.x - home.x, e.pos.z - home.z) < 26 || (nest?.alive && Math.hypot(e.pos.x - nest.pos.x, e.pos.z - nest.pos.z) < 12);
+        const raidsUs = (pk.mode === 'raid' && pk.raid?.key === m.key) || (pk.mode === 'prey' && pk.preyH?.key === m.key);
+        const onPlayer = ally && pk.mode === 'hunt' && e.pos.distanceTo(p.pos) < 14 && dP < 30;
+        if ((atHome && (raidsUs || pk.mode === 'hunt')) || raidsUs && d < 18 || onPlayer) { bd = d; best = { kind: 'pack', o: e, forPlayer: onPlayer && !raidsUs }; }
+      }
     }
+    if (best) return best;
+    if (!ally || dP > 28) return null;
+    // кусают ту же цель, что и игрок
+    const t = g.atk;
+    if (t && t.o?.alive !== false && t.o.pos.distanceTo(m.pos) < 22) {
+      if (t.kind === 'pack') return { kind: 'pack', o: t.o, forPlayer: true };
+      if (t.kind === 'house' && t.o.key !== m.key && this.hostile(t.o)) return { kind: 'house', o: t.o, forPlayer: true };
+      if (t.kind === 'shadow' && g.predators.vulnerable(t.o)) return { kind: 'shadow', o: t.o, forPlayer: true };
+    }
+    // охотники других Домов, что гонят игрока
+    for (const h of this.members) if (h.alive && h.chase && h.key !== m.key && h.pos.distanceTo(p.pos) < 10) return { kind: 'house', o: h, forPlayer: true };
     return null;
+  }
+
+  // игрок убил хищника, который дрался с рыбой Дома, — Дом это видел
+  onPackKill(e) {
+    const g = this.g, now = g.world.time;
+    for (const m of this.members) {
+      if (!m.alive || m.hunter || this.hostile(m) || m.pos.distanceTo(e.pos) > 16) continue;
+      if ((this.thankT[m.key] || 0) > now) continue;
+      this.thankT[m.key] = now + 8;
+      this.change(m.key, 4);
+      if (!this.once.has('fight' + m.key)) { this.once.add('fight' + m.key); g.say(this.name(m), SEA_HOUSE_COLOR[m.key], this.lines.fightThanks[m.key]); }
+    }
+  }
+
+  // зов о помощи: свора напала на рыбу Дома
+  callHelp(m) {
+    const g = this.g, p = g.p, now = g.world.time;
+    m.underAttack = now + 8;
+    if (this.hostile(m) || p.dead || g.cine || (this.callT?.[m.key] || 0) > now) return;
+    (this.callT ||= {})[m.key] = now + 45;
+    const dP = m.pos.distanceTo(p.pos);
+    if (dP > 110) return;
+    const t = fill(this.lines.helpToast, { house: this.lines.title[m.key] });
+    g.hud.toast(t, 3);
+    g.news(t);
+    if (dP < 45) g.say(this.name(m), SEA_HOUSE_COLOR[m.key], this.lines.help[m.key]);
+    g.audio.tone?.(330, 0.4, 'triangle', 0.04, 0.8);
   }
 
   greet(m) {
@@ -473,11 +595,16 @@ export class SeaHouses {
     m.f.state.hurt = 1;
     const st = this.state(m.key);
     if (byOther) {
-      // съедена Тенью: Дом скорбит, но на род не сердится
+      // убита не игроком: Тенью, сворой или родом игрока в бою
+      if (byOther === 'pack') this.callHelp(m);
       if (m.hp <= 0) {
+        const escort = m.escort;
         this.die(m);
         if (m.key === 'garr') st.clock -= HOUSE_CLOCK.garr.war;
-        if (m.pos.distanceTo(g.p.pos) < 40) g.say(this.lines.title[m.key], SEA_HOUSE_COLOR[m.key], fill(this.lines.takenByShadow, { name: m.name || this.lines.kin[m.key] }));
+        const nm = m.name || this.lines.kin[m.key];
+        if (escort) { m.escort = null; this.escortNext[m.key] = g.world.time + 200; g.news(fill(this.lines.escortDown, { name: nm, house: this.lines.title[m.key] })); g.hud.toast(fill(this.lines.escortDown, { name: nm, house: this.lines.title[m.key] }), 3); }
+        else if (byOther === 'ally') { if (m.hunter) g.hud.toast(fill(this.lines.hunterDown, { house: this.lines.title[m.key] }), 2.4); g.news(`${this.lines.title[m.key]}: ${nm} пал(а) в бою с твоим родом`); }
+        else if (m.pos.distanceTo(g.p.pos) < 40) g.say(this.lines.title[m.key], SEA_HOUSE_COLOR[m.key], fill(byOther === 'pack' ? this.lines.takenByPack : this.lines.takenByShadow, { name: nm }));
       }
       return;
     }
@@ -506,7 +633,8 @@ export class SeaHouses {
 
   die(m) {
     const g = this.g, d = LOOK[m.key];
-    m.alive = false; m.t = 90; m.f.object.visible = false;
+    m.alive = false; m.t = 90; m.f.object.visible = false; m.attacker = null;
+    if (m.escort && !this.g.p.dead) { /* сообщение — в damage */ }
     const body = new FishBody(d.form, { features: HOUSE_PATH[m.key].slice(0, this.state(m.key).tier), ...d.colors });
     body.setScale(m.R); g.world.scene.add(body.object);
     g.fauna?.addCorpse(body, m.pos, 3, 45);
@@ -533,8 +661,11 @@ export class SeaHouses {
 
   dots(see) {
     const p = this.g.p, out = [];
-    for (const m of this.members) if (m.alive && (m.hunter || m.pos.distanceTo(p.pos) < see || (m.key === 'tzarra' && m.head))) {
-      out.push({ x: m.pos.x, z: m.pos.z, c: SEA_HOUSE_COLOR[m.key], r: m.head || m.hunter ? 2 : 1.6, scale: 1.1, pulse: m.chase, label: m.head && m.key === 'tzarra' && !this.g.lineage.era2.k07 ? 'Тзарра' : m.hunter ? 'Охотник' : undefined });
+    const now = this.g.world.time;
+    for (const m of this.members) {
+      const help = (m.underAttack || 0) > now && !this.hostile(m);
+      if (!m.alive || !(m.hunter || help || m.escort || m.pos.distanceTo(p.pos) < see || (m.key === 'tzarra' && m.head))) continue;
+      out.push({ x: m.pos.x, z: m.pos.z, c: SEA_HOUSE_COLOR[m.key], r: m.head || m.hunter || help ? 2 : 1.6, scale: 1.1, pulse: m.chase || help, label: help ? 'Зовут!' : m.head && m.key === 'tzarra' && !this.g.lineage.era2.k07 ? 'Тзарра' : m.hunter ? 'Охотник' : undefined });
     }
     return out;
   }

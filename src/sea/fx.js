@@ -28,13 +28,14 @@ export class SeaFx {
   }
 
   // число над точкой мира
-  num(pos, text, cls, big = 1) {
+  num(pos, text, cls, big = 1, color) {
     const n = this.nums[this.next]; this.next = (this.next + 1) % POOL;
     n.pos.copy(pos); n.pos.x += (Math.random() - 0.5) * 0.6; n.pos.y += 0.4;
     n.t = n.T = cls === 'weak' ? 0.8 : 1.1;
     n.el.textContent = text;
     n.el.className = 'fxn on ' + cls;
     n.el.style.fontSize = Math.round(15 * big) + 'px';
+    n.el.style.color = color || '';
   }
 
   // твой удар по цели: число и дуга челюстей

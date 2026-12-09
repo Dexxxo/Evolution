@@ -575,24 +575,50 @@ export class SeaGame {
     if (kind === 'crab' || kind === 'puffer' || kind === 'moray' || kind === 'corpse') { const dead = this.fauna.strike(kind, o, dmg); if (dead && kind !== 'corpse') { this.quests.onKill(kind, o); this.killFx(o, 0.8); } return dead; }
     if (kind === 'pack' || kind === 'shadow') this.houses.onPlayerHit(kind, o); // отбила рыбу Дома — долг
     if (kind === 'boss') { this.boss.damage(dmg); return !o.alive; }
-    if (kind === 'pack') { this.life.damage(o, dmg); if (!o.alive) { this.quests.onKill('pack', o); this.killFx(o, o.leader ? 1.3 : 1); } return !o.alive; }
+    if (kind === 'pack') { this.life.damage(o, dmg); if (!o.alive) { this.quests.onKill('pack', o); this.killFx(o, o.leader ? 1.3 : 1); this.houses.onPackKill(o); } return !o.alive; }
     if (kind === 'house') { this.quests.onBite(o.key); this.houses.damage(o, dmg); if (!o.alive) { this.quests.onKill('house', o); this.killFx(o, 1.1); } return !o.alive; }
     if (kind === 'hnest') return this.houses.biteNest(o);
     if (kind === 'shadow') {
       o.hp -= dmg; o.f.state.hurt = 1; o.angry = 15; o.hits = (o.hits || 0) + 1;
-      if (o.hp <= 0) {
-        this.eat({ sat: 60, dna: 40, grow: 50 });
-        this.hud.toast('Тень повержена', 2.8);
-        this.killFx(o, 2.2);
-        this.news('Убила Тень');
-        this.effects.burst(o.pos, '#ff9a8a', 40, 4, 0.6);
-        this.lineage.era2.blood = (this.lineage.era2.blood || 0) + 3;
-        this.predators.killed(o);
-        return true;
-      }
+      if (o.hp <= 0) { this.shadowDown(o, 'Убила Тень'); return true; }
       return false;
     }
     return false;
+  }
+
+  shadowDown(o, news) {
+    this.eat({ sat: 60, dna: 40, grow: 50 });
+    this.hud.toast('Тень повержена', 2.8);
+    this.killFx(o, 2.2);
+    this.news(news);
+    this.effects.burst(o.pos, '#ff9a8a', 40, 4, 0.6);
+    this.lineage.era2.blood = (this.lineage.era2.blood || 0) + 3;
+    this.predators.killed(o);
+  }
+
+  // укус союзника (рыбы Дома, спутника, потомка): урон без наград за сам укус;
+  // добычу рядом с игроком род делит с ним
+  allyHit(kind, o, dmg, from) {
+    if (!o || o.alive === false) return false;
+    const near = o.pos.distanceTo(this.p.pos) < 30 && !this.p.dead;
+    let dead = false;
+    if (kind === 'pack') {
+      this.life.damage(o, dmg, true);
+      dead = !o.alive;
+      if (dead && near) { this.quests.onKill('pack', o); this.eat({ sat: 5, dna: o.leader ? 7 : 4, grow: 4 }); if (o.leader) this.hud.toast('Род загрыз вожака — свора разбегается', 2.4); }
+    } else if (kind === 'house') {
+      this.houses.damage(o, dmg, 'ally');
+      dead = !o.alive;
+    } else if (kind === 'shadow') {
+      if (!this.predators.vulnerable(o)) dmg *= 0.15;
+      o.hp -= dmg; o.f.state.hurt = 1;
+      if (o.hp <= 0) { this.shadowDown(o, 'Род одолел Тень'); dead = true; }
+    } else return false;
+    this.effects.burst(o.pos, '#ffb0a0', 6, 1.6, 0.25);
+    if (dmg >= 3 && o.f?.wound && from) o.f.wound(from, Math.min(0.8, 0.4 + dmg / 30));
+    if (near) this.juice.hit(o.pos, '#ffd8c0', Math.min(0.6, dmg / 25));
+    if (dead && near) this.juice.kill(o.pos, '#ffb08a', 0.6);
+    return dead;
   }
 
   hurt(n, by, attacker) {
@@ -633,6 +659,7 @@ export class SeaGame {
     e.eaten++;
     this.stats.eaten++;
     this.houses?.onEat();
+    if (food.sat > 0) this.brood?.onParentEat(food);
     // Запас для икры копится у взрослой рыбы
     if (p.size >= 2 && p.satiety > 40 && p.reserve < p.divideCost) {
       p.reserve = Math.min(p.divideCost, p.reserve + food.grow * 1.6 * (this.L.reserve || 1));

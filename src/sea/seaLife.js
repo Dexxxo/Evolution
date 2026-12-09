@@ -265,7 +265,19 @@ export class SeaLife {
       // нападает на игрока: на мелкого, если злится, или если голодна и чует кровь
       const wantPlayer = p.size < 3 || pk.angry > 0 || (pk.hunger > 0.6 && weak);
       // выбор поведения
-      if (pk.flee > 0) { pk.mode = 'flee'; pk.raid = null; }
+      if (pk.flee > 0) { pk.mode = 'flee'; pk.raid = null; pk.preyH = null; }
+      else if (pk.mode === 'prey') {
+        pk.preyT -= dt;
+        const h = pk.preyH;
+        if (!h || !h.alive || pk.preyT <= 0 || alive.length < 2 || h.escort) {
+          if (h && !h.alive) { pk.hunger = 0; pk.rest = 30; }
+          if (alive.length < 2) pk.flee = 6;
+          pk.mode = 'roam'; pk.preyH = null;
+          for (const m of alive) if (m.foe?.o === h) m.foe = null;
+        } else for (const m of alive) if (!m.foe) m.foe = { kind: 'house', o: h };
+        // игрок рядом и злит свору — переключаются на него
+        if (pk.mode === 'prey' && !p.dead && pk.angry > 0 && dP < 14) { pk.mode = 'hunt'; pk.preyH = null; pk.dartCd = 1; for (const m of alive) m.foe = null; }
+      }
       else if (pk.mode === 'raid') {
         // набег на кладку: родитель рядом — бой или бегство
         if (!pk.raid || alive.length < 2 || p.dead) { pk.mode = 'roam'; pk.raid = null; }
@@ -288,6 +300,16 @@ export class SeaLife {
           if (best) { pk.mode = 'feed'; pk.school = best; }
         }
         if (pk.mode === 'feed' && (pk.hunger < 0.15 || !pk.school || !pk.school.fish.some((f) => f.alive))) { pk.mode = 'roam'; pk.school = null; }
+        // голодная свора нападает на рыбу Дома — та зовёт на помощь
+        if (pk.mode === 'roam' && pk.hunger > 0.55 && pk.rest <= 0 && alive.length >= 3 && g.rng.chance(dt / 50)) {
+          let best = null, bd = 75;
+          for (const m of g.houses.members) {
+            if (!m.alive || m.hunter || m.key === 'tzarra' || m.size > 3 || m.escort) continue;
+            const d = m.pos.distanceTo(pk.c);
+            if (d < bd) { bd = d; best = m; }
+          }
+          if (best) { pk.mode = 'prey'; pk.preyH = best; pk.preyT = 45; }
+        }
         if (!p.dead && !g.cine && pk.rest <= 0 && zoneP !== 'shallows' && alive.length >= 2 && dP < (blood ? 30 : 22) * L.hidden && wantPlayer) {
           pk.mode = 'hunt'; pk.dartCd = 1.6;
           if (!g.saidPack) { g.saidPack = true; g.hud.showHint('Свора! Мелкие хищники окружают и кидаются по одному — у того, кто бросается, открыта пасть. Кусай его в ответ или уходи на отмель', 8); }
@@ -328,7 +350,23 @@ export class SeaLife {
     if ((m.stun = Math.max(0, (m.stun || 0) - dt)) > 0) { m.f.update(dt, 0, 0); return; }
     let target, sp, ty;
     const floor = g.world.heightAt(m.pos.x, m.pos.z);
-    if (pk.mode === 'hunt') {
+    // драка с рыбой Дома или потомком игрока: кто укусил — тому и ответ
+    const fo = m.foe?.o;
+    if (m.foe && (!fo.alive || fo.pos.distanceTo(m.pos) > (pk.mode === 'prey' ? 90 : 18) || pk.mode === 'flee')) m.foe = null;
+    if (m.foe && m.state !== 'dart' && m.state !== 'hold') {
+      target = fo.pos; sp = 8.8; ty = fo.pos.y; m.state = 'form';
+      m.rcd = (m.rcd || 0) - dt;
+      if (fo.pos.distanceTo(m.pos) < 3) m.f.state.bite = Math.max(m.f.state.bite, 0.6);
+      if (m.rcd <= 0 && fo.pos.distanceTo(m.pos) < 1.3 + (fo.R || 0.4) * 0.5) {
+        m.rcd = 1.4 + g.rng.float(0, 0.6); m.f.state.bite = 1;
+        const dmg = m.leader ? 6 : 4;
+        if (m.foe.kind === 'kin') g.brood.hurtKin(fo, dmg, 'Свора');
+        else { fo.attacker = m; g.houses.damage(fo, dmg, 'pack'); fo.f.wound?.(m.pos, 0.55); }
+        g.effects.burst(fo.pos, '#ff9a8a', 6, 1.4, 0.25);
+        g.fauna?.bleed?.(fo.pos, 0.4);
+        if (!fo.alive) m.foe = null;
+      }
+    } else if (pk.mode === 'hunt') {
       const a = pk.orbitA + (k / n) * Math.PI * 2;
       const rO = 4.6 + p.radius;
       const prey = g.preyPos();

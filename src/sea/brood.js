@@ -14,6 +14,7 @@ export const STAGES = [
   { name: 'Молодая рыба', scale: 0.78, hp: 18, bite: 5, speed: 6.4, need: Infinity },
 ];
 const AREA = 20;          // ареал мальков вокруг кладки
+const MAXF = 4;           // сколько потомков плывёт с родителем
 const FEED_N = 16;        // мелкий корм у дна (коловратки) на кладку
 
 function plural(n, one, few, many) {
@@ -89,6 +90,62 @@ export class Brood {
     this.lines = lines;
     this.clutches = [];
     this.raidCd = 40;
+    this.callT = 0;
+    // строка «Род» — кнопка: позвать потомков с собой или оставить у кладки
+    const el = document.getElementById('kinLine');
+    if (el) el.onpointerdown = (e) => { e.preventDefault(); e.stopPropagation(); this.toggleStay(); };
+  }
+
+  get stay() { return !!this.g.lineage.era2?.kinStay; }
+  followers() {
+    const out = [];
+    for (const c of this.clutches) if (c.hatched) for (const m of c.fry) if (m.alive && m.follow) out.push(m);
+    return out;
+  }
+  toggleStay() {
+    const g = this.g, e = g.lineage.era2;
+    if (!this.clutches.some((c) => c.hatched && c.fry.some((m) => m.alive && m.stage >= 1))) { g.hud.toast(this.lines.noKin, 2.4); return; }
+    e.kinStay = !e.kinStay;
+    if (e.kinStay) for (const m of this.followers()) m.follow = false;
+    else this.callT = g.world.time + 4; // зов: ближние потомки сразу плывут к родителю
+    g.hud.toast(e.kinStay ? this.lines.stayOn : this.lines.stayOff, 2.4);
+    g.audio.tone?.(e.kinStay ? 392 : 523, 0.25, 'triangle', 0.035, 1.2);
+    g.effects.ring(g.p.pos, '#ffd8a8', 14, 2.5, 0.4);
+    this.kinShown = '';
+  }
+
+  // рана потомку: от своры, Тени или охотников
+  hurtKin(m, dmg, by) {
+    const g = this.g;
+    if (!m.alive) return;
+    m.hp -= dmg; m.hurt = 0.6;
+    g.effects.burst(m.pos, '#ff9a8a', 6, 1.4, 0.3);
+    g.fauna?.bleed?.(m.pos, 0.4);
+    if (m.f.wound && dmg < 50) m.f.wound(m.pos.clone().add(new THREE.Vector3(1, 0, 0)), 0.6);
+    if (m.hp > 0) return;
+    m.alive = false; m.f.object.visible = false;
+    const c = this.clutches.find((x) => x.fry.includes(m));
+    const t = m.follow ? (m.stage === 2 ? this.lines.kinDownYoung : this.lines.kinDownJuv) : (m.stage === 0 ? this.lines.eatenFry : this.lines.eatenJuv);
+    if (m.follow || g.p.pos.distanceTo(m.pos) < 60) g.hud.toast(t, 2.4);
+    g.news(t + (by ? ` (${by})` : ''));
+    m.follow = false;
+    if (c && !this.alive(c)) this.removeClutch(c);
+  }
+
+  // родитель ест рядом с кладкой — мальки подъедают крошки
+  onParentEat(food) {
+    const g = this.g, p = g.p;
+    for (const c of this.clutches) {
+      if (!c.hatched || p.pos.distanceTo(c.pos) > AREA + 3) continue;
+      let fed = 0;
+      for (const m of c.fry) {
+        if (!m.alive || m.follow || m.stage >= 2 || m.pos.distanceTo(p.pos) > 14) continue;
+        m.food += food.sat >= 9 ? 1 : 0.5; m.hunger = Math.max(0, m.hunger - 0.3); fed++;
+        g.effects.burst(m.pos, '#d8ffd0', 3, 0.8, 0.2);
+        if (m.food >= STAGES[m.stage].need) this.growUp(c, m);
+      }
+      if (fed && !g.lineage.era2.saidFeedShare) { g.lineage.era2.saidFeedShare = true; g.hud.showHint(this.lines.feedShare, 7); }
+    }
   }
 
   // keep — выбранный наследник: его братья и сёстры остаются жить у кладки
@@ -152,7 +209,7 @@ export class Brood {
     const r = (v) => +v.toFixed(2);
     return this.clutches.map((c) => ({
       x: r(c.pos.x), z: r(c.pos.z), t: r(c.t), n: c.count, tr: c.traits.map((t) => t?.id || null), h: c.hatched,
-      fry: c.hatched ? c.fry.filter((m) => m.alive).map((m) => ({ x: r(m.pos.x), z: r(m.pos.z), s: m.stage, f: r(m.food), hp: r(m.hp), tr: m.trait?.id || null, i: m.i })) : [],
+      fry: c.hatched ? c.fry.filter((m) => m.alive).map((m) => ({ x: r(m.pos.x), z: r(m.pos.z), s: m.stage, f: r(m.food), hp: r(m.hp), tr: m.trait?.id || null, i: m.i, fl: m.follow ? 1 : 0 })) : [],
     }));
   }
   restore(list) {
@@ -168,7 +225,7 @@ export class Brood {
       c.fry.forEach((m, k) => {
         const s = d.fry[k];
         m.pos.set(s.x, g.world.heightAt(s.x, s.z) + 1.2, s.z); m.wander.copy(m.pos);
-        m.stage = s.s; m.food = s.f; m.hp = s.hp; m.i = s.i ?? k;
+        m.stage = s.s; m.food = s.f; m.hp = s.hp; m.i = s.i ?? k; m.follow = !!s.fl && m.stage >= 1;
         m.f.setScale(STAGES[m.stage].scale);
       });
       if (!c.fry.length) this.removeClutch(c);
@@ -263,7 +320,10 @@ export class Brood {
     if (n[0]) parts.push(plural(n[0], 'малёк', 'малька', 'мальков'));
     if (n[1]) parts.push(plural(n[1], 'подросток', 'подростка', 'подростков'));
     if (n[2]) parts.push(plural(n[2], 'молодая рыба', 'молодые рыбы', 'молодых рыб'));
-    const txt = parts.length ? 'Род: ' + parts.join(', ') : '';
+    const nf = this.followers().length;
+    const older = this.clutches.some((c) => c.hatched && c.fry.some((m) => m.alive && m.stage >= 1));
+    const tail = nf ? ` · с тобой ${nf} ▸` : older ? (this.stay ? ' · ждут у кладки ▸' : ' · позвать ▸') : '';
+    const txt = parts.length ? 'Род: ' + parts.join(', ') + tail : '';
     const raided = this.g.life.packs.some((pk) => pk.raid && this.clutches.includes(pk.raid));
     const key = txt + raided;
     if (key === this.kinShown) return;
@@ -332,8 +392,25 @@ export class Brood {
     const guards = alive.filter((m) => m.stage >= 1);
     const ball = new THREE.Vector3().copy(c.pos);
     if (guards.length) { ball.set(0, 0, 0); for (const m of guards) ball.add(m.pos); ball.multiplyScalar(1 / guards.length); ball.lerp(c.pos, 0.5); }
+    const p = g.p, hasFry = alive.some((m) => m.stage === 0);
+    let nF = this.followers().length;
     for (const m of alive) {
       const st = STAGES[m.stage];
+      // молодые рыбы (и подростки, когда мальков уже нет) плывут с родителем
+      if (m.follow && (this.stay || (m.stage === 1 && p.pos.distanceTo(c.pos) > 90 && !p.dead))) {
+        m.follow = false; nF--;
+        if (!this.stay && !c.saidTeensBack) { c.saidTeensBack = true; g.hud.toast(this.lines.teensBack, 2.6); }
+      }
+      if (!m.follow && m.stage >= 1 && !this.stay && !p.dead && !g.cine && nF < MAXF && (m.stage === 2 || !hasFry)) {
+        const dP = m.pos.distanceTo(p.pos);
+        if (dP < 10 || (this.callT > t && dP < 70)) {
+          m.follow = true; nF++;
+          g.effects.ring(m.pos, '#ffd88a', 10, 1.6, 0.4);
+          g.hud.toast(m.stage === 2 ? this.lines.followYoung : this.lines.followJuv, 2.4);
+          if (!g.lineage.era2.saidFollow) { g.lineage.era2.saidFollow = true; setTimeout(() => g.hud.showHint(this.lines.followHint, 9), 2500); }
+        }
+      }
+      if (m.follow) { this.updateFollower(c, m, dt, t); continue; }
       m.hunger = Math.min(1.2, m.hunger + dt / 18);
       m.biteCd -= dt; m.tgtT -= dt; m.hurt = Math.max(0, m.hurt - dt);
       let target = null, sp = 1.4, ty = 1.1;
@@ -385,6 +462,13 @@ export class Brood {
           m.food += dt * 0.03; m.hunger = Math.max(0, m.hunger - dt * 0.02);
           if (m.food >= st.need) this.growUp(c, m);
         }
+      } else if (!p.dead && !g.cine && p.pos.distanceTo(m.pos) < 12 && p.pos.distanceTo(c.pos) < AREA + 2) {
+        // родитель рядом — малыши подплывают и кружат вокруг
+        m.mode = 'greet';
+        const a = m.i * 2.1 + t * (1.2 + m.stage * 0.3);
+        const r = 1.4 + p.radius + m.stage * 0.7;
+        target = new THREE.Vector3(p.pos.x + Math.cos(a) * r, 0, p.pos.z + Math.sin(a) * r);
+        sp = st.speed * 1.1; ty = p.pos.y - g.world.heightAt(m.pos.x, m.pos.z);
       } else m.mode = 'home';
       if (!target) {
         if (m.pos.distanceTo(m.wander) < 0.5 || g.rng.chance(dt * 0.4)) {
@@ -411,6 +495,101 @@ export class Brood {
       if (m.hurt > 0) m.f.state.hurt = m.hurt;
       m.f.update(dt, v / 3, Math.max(-1, Math.min(1, dd)));
     }
+  }
+
+  // ---------- потомок плывёт с родителем ----------
+  kinFoe(m) {
+    const g = this.g, p = g.p;
+    let best = null, bd = 1e9;
+    const take = (kind, o, d) => { if (d < bd) { bd = d; best = { kind, o }; } };
+    for (const pk of g.life.packs) {
+      if (pk.mode === 'flee') continue;
+      for (const e of pk.members) {
+        if (!e.alive) continue;
+        const d = e.pos.distanceTo(m.pos);
+        if (d > 18) continue;
+        if (e.foe?.o === m) take('pack', e, d * 0.5);                                   // кто укусил меня
+        else if (pk.mode === 'hunt' && e.pos.distanceTo(p.pos) < 9) take('pack', e, d);  // кто нападает на родителя
+      }
+    }
+    if (best) return best;
+    const a = g.atk;
+    if (a && a.o?.alive !== false && a.o.pos.distanceTo(m.pos) < 16) {
+      if (a.kind === 'pack') return a;
+      if (a.kind === 'house' && g.houses.hostile(a.o)) return { kind: 'house', o: a.o };
+      if (a.kind === 'shadow' && m.stage === 2 && g.predators.vulnerable(a.o)) return { kind: 'shadow', o: a.o };
+    }
+    for (const h of g.houses.members) if (h.alive && h.chase && h.pos.distanceTo(p.pos) < 10 && h.pos.distanceTo(m.pos) < 16) return { kind: 'house', o: h };
+    return null;
+  }
+
+  updateFollower(c, m, dt, t) {
+    const g = this.g, p = g.p, st = STAGES[m.stage];
+    m.hunger = Math.min(1.2, m.hunger + dt / 30);
+    m.biteCd -= dt; m.hurt = Math.max(0, m.hurt - dt);
+    const dP = m.pos.distanceTo(p.pos);
+    let target, sp = st.speed, ty = p.pos.y;
+    const sh = g.shadows.find((x) => x.alive !== false && x.pos.distanceTo(m.pos) < 14 && !g.predators.vulnerable(x));
+    const foe = sh || p.dead ? null : this.kinFoe(m);
+    let fish = null;
+    if (!sh && !foe && m.hunger > 0.6 && dP < 14) {
+      let bd = 7;
+      for (const s of g.schools) {
+        if (Math.abs(s.c.x - m.pos.x) > 30 || Math.abs(s.c.z - m.pos.z) > 30) continue;
+        for (const f of s.fish) if (f.alive) { const d = f.pos.distanceTo(m.pos); if (d < bd) { bd = d; fish = { f, s }; } }
+      }
+    }
+    if (sh) {
+      // от Тени — за спину родителя
+      m.mode = 'hide';
+      const away = new THREE.Vector3(p.pos.x - sh.pos.x, 0, p.pos.z - sh.pos.z).normalize().multiplyScalar(3 + p.radius);
+      target = p.pos.clone().add(away); sp = st.speed * 1.6;
+    } else if (foe) {
+      m.mode = 'fight';
+      const o = foe.o;
+      target = o.pos; sp = st.speed * 1.4; ty = o.pos.y;
+      if (o.pos.distanceTo(m.pos) < 3) m.f.state.bite = Math.max(m.f.state.bite, 0.6);
+      const reach = (foe.kind === 'shadow' ? 3 : 1.1) + st.scale;
+      if (m.biteCd <= 0 && o.pos.distanceTo(m.pos) < reach) {
+        m.biteCd = 1; m.f.state.bite = 1;
+        const dmg = st.bite + (m.trait?.fx.bite || 0);
+        const dead = g.allyHit(foe.kind, o, dmg, m.pos);
+        if (!dead && foe.kind === 'pack') o.foe = { kind: 'kin', o: m };
+        if (!this.saidKinFight && dP < 30) { this.saidKinFight = true; g.hud.toast(this.lines.kinFight, 2.2); }
+      }
+    } else if (fish) {
+      m.mode = 'forage';
+      target = fish.f.pos; sp = st.speed * 1.2; ty = fish.f.pos.y;
+      if (fish.f.pos.distanceTo(m.pos) < 0.6 + st.scale) {
+        fish.f.alive = false; fish.f.t = 30; fish.s.flee = 1.2; m.f.state.bite = 1;
+        m.food += 3; m.hunger = 0;
+        g.effects.burst(fish.f.pos, '#ffe0c0', 5, 1.3, 0.25);
+        if (m.food >= st.need) this.growUp(c, m);
+      }
+    } else {
+      // строй за спиной родителя
+      m.mode = 'follow';
+      const list = this.followers(), k = list.indexOf(m), n = list.length;
+      const h = p.heading || 0, a = h + Math.PI + (k - (n - 1) / 2) * 0.75;
+      const r = 2.2 + p.radius + (k % 2) * 0.8;
+      target = new THREE.Vector3(p.pos.x + Math.sin(a) * r, 0, p.pos.z + Math.cos(a) * r);
+      ty = p.pos.y + Math.sin(t * 1.3 + m.ph) * 0.3;
+      const far = Math.hypot(target.x - m.pos.x, target.z - m.pos.z);
+      sp = far > 30 ? st.speed * 3 : far > 6 ? Math.max(st.speed * 1.6, p.vel.length() * 1.15) : Math.max(1.2, Math.min(st.speed * 1.2, p.vel.length() * 1.05 + far));
+    }
+    const want = Math.atan2(target.x - m.pos.x, target.z - m.pos.z);
+    let dd = want - m.heading;
+    while (dd > Math.PI) dd -= Math.PI * 2; while (dd < -Math.PI) dd += Math.PI * 2;
+    m.heading += Math.max(-dt * 6, Math.min(dt * 6, dd));
+    const flat = Math.hypot(target.x - m.pos.x, target.z - m.pos.z);
+    const v = Math.min(sp, flat * 3 + 0.3);
+    m.pos.x += Math.sin(m.heading) * v * dt; m.pos.z += Math.cos(m.heading) * v * dt;
+    const floor = g.world.heightAt(m.pos.x, m.pos.z);
+    m.pos.y += (Math.max(floor + 0.6, ty) - m.pos.y) * Math.min(1, dt * 3);
+    m.f.object.position.copy(m.pos);
+    m.f.object.rotation.y = m.heading;
+    if (m.hurt > 0) m.f.state.hurt = m.hurt;
+    m.f.update(dt, v / 3, Math.max(-1, Math.min(1, dd)));
   }
 
   // свора хватает мальков, до которых дотянулась; подростка — только ранит, молодую — лишь вожак

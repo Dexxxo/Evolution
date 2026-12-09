@@ -1089,15 +1089,15 @@ async function boot() {
     sea.effects.ring(p.pos, '#ff9ab8', 24, 3, 0.4);
     audio.tone?.(660, 0.3, 'sine', 0.04, 1.4);
     const before = sea.houses.rel(key);
-    const how = sea.houses.gift(key);
+    const how = sea.houses.gift(key, giftC);
     const after = sea.houses.rel(key), title = sea.houses.lines.title[key];
     const el = $('relPop');
     el.innerHTML = '';
     const b = document.createElement('b'); b.className = 'up'; b.textContent = '+' + (after - before);
-    const s = document.createElement('span'); s.textContent = ` ${title}: ${relWord(after)} (${after})${after < 15 ? ' · до Долга ' + (15 - after) : ''}${how === 'peace' ? ' · перемирие 45 с' : ''}`;
+    const s = document.createElement('span'); s.textContent = ` ${title}: ${relWord(after)} (${after})${after < 15 ? ' · до Долга ' + (15 - after) : ''}${how === 'peace' ? ' · перемирие 45 с' : how === 'escort' ? ' · плывёт с тобой' : after >= 15 && after < 30 ? ' · от 30 поплывут с тобой' : ''}`;
     el.append(b, s); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
     clearTimeout(S.relPopT); S.relPopT = setTimeout(() => el.classList.remove('on'), 3600);
-    if (!S.saidSeaGift) { S.saidSeaGift = true; hud.showHint('Отношения с Домами растут от подарков, спасённых рыб (отбей их от своры или Тени) и поручений — их дают главы Домов, если подплыть', 7); }
+    if (!S.saidSeaGift) { S.saidSeaGift = true; hud.showHint('Отношения с Домами растут от подарков, поручений и боя: отбей их рыб от своры, помоги, когда зовут, — и Дома начнут драться за тебя и плавать с тобой', 7); }
     giftScan = 0;
   }
   $('btnGift').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); input.actions.gift = true; });

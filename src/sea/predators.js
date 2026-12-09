@@ -70,6 +70,8 @@ export class Shadows {
     if (sh.hunger > 0.5) {
       for (const pk of g.life.packs) for (const m of pk.members) if (m.alive && !SAFE.has(seaZoneAt(m.pos.x, m.pos.z))) consider('pack', m, sh.pos.distanceTo(m.pos) * 1.1);
       for (const m of g.houses.members) if (m.alive && m.key !== 'tzarra' && !SAFE.has(seaZoneAt(m.pos.x, m.pos.z))) consider('house', m, sh.pos.distanceTo(m.pos) * 1.2);
+      // потомки, что плывут с игроком, — тоже добыча: их надо беречь
+      for (const m of g.brood.followers()) if (!SAFE.has(seaZoneAt(m.pos.x, m.pos.z))) consider('kin', m, sh.pos.distanceTo(m.pos) * 1.3);
     }
     return best;
   }
@@ -210,7 +212,9 @@ export class Shadows {
         } else if (sh.prey.o.alive && mouth.distanceTo(sh.prey.o.pos) < 3) {
           // съела другое существо: оно погибает, Тень сыта
           const o = sh.prey.o;
-          if (sh.prey.kind === 'pack') g.life.damage(o, 999, true); else g.houses.damage(o, 999, true);
+          if (sh.prey.kind === 'pack') g.life.damage(o, 999, true);
+          else if (sh.prey.kind === 'kin') g.brood.hurtKin(o, 999, 'Тень');
+          else g.houses.damage(o, 999, true);
           g.effects.burst(o.pos, '#ff3a2a', 30, 4, 0.6);
           sh.hunger = 0;
           this.afterMeal(sh);
