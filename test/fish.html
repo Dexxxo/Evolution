@@ -25,6 +25,8 @@ const fish = Object.keys(FORMS).map((k, i) => {
   f.object.position.set((i % 3 - 1) * 4.2, i < 3 ? 1.4 : -1.6, 0);
   f.object.rotation.y = Math.PI / 2 + 0.35;
   scene.add(f.object);
+  // ?wounds — раны с ближней к камере стороны
+  if (q.includes('wounds')) { f.object.updateMatrixWorld(true); for (let j = 0; j < 3; j++) f.wound(f.object.position.clone().add(new THREE.Vector3(1.5 - j, 0.3, 4)), 1); }
   return f;
 });
 let t = 0;

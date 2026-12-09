@@ -296,7 +296,7 @@ export class SeaLife {
       // возрождение погибших, когда игрок далеко
       for (const m of pk.members) if (!m.alive) {
         m.t -= dt;
-        if (m.t <= 0 && dP > 45) { m.alive = true; m.hp = m.hpMax; m.f.object.visible = true; m.pos.copy(pk.home); m.pos.y = g.world.heightAt(m.pos.x, m.pos.z) + 3.5; m.state = 'form'; }
+        if (m.t <= 0 && dP > 45) { m.alive = true; m.hp = m.hpMax; m.f.object.visible = true; m.f.clearWounds?.(); m.pos.copy(pk.home); m.pos.y = g.world.heightAt(m.pos.x, m.pos.z) + 3.5; m.state = 'form'; }
       }
       // бросок: по одному
       if (pk.mode === 'hunt') {

@@ -26,6 +26,7 @@ function membraneMaterial(opts) {
       uCold: { value: 0 },
       uGlow: { value: 0 },
       uHurt: { value: 0 },
+      uWounds: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0)) },
       uPulse: { value: 0 },
       uAge: { value: 0 },
       uSeed: { value: opts.seed || 0 },
@@ -57,6 +58,7 @@ function membraneMaterial(opts) {
     fragmentShader: /* glsl */ `
       uniform float uTime, uThick, uSpots, uAcid, uCold, uGlow, uHurt, uAge;
       uniform vec3 uInner, uRim, uLight;
+      uniform vec4 uWounds[4];
       varying vec3 vN; varying vec3 vV; varying vec3 vLocal;
       ${NOISE3}
       void main(){
@@ -81,8 +83,22 @@ function membraneMaterial(opts) {
         col += vec3(1.0) * spec * 0.4;
         // старость — тусклее, ранение — красная вспышка
         col = mix(col, vec3(dot(col, vec3(0.33))), uAge*0.45);
-        col = mix(col, vec3(1.6, 0.25, 0.2), uHurt);
-        float a = clamp(0.1 + fres*0.72 + uThick*0.16 + veins*0.05 + spot*uSpots*0.3, 0.0, 0.95);
+        col = mix(col, vec3(1.0, 0.75, 0.7), uHurt * 0.5);
+        // разрывы оболочки: тёмно-красная рваная трещина и синяк вокруг
+        float tearA = 0.0;
+        vec3 nl = normalize(vLocal);
+        for (int i = 0; i < 4; i++) {
+          vec4 w = uWounds[i];
+          if (w.w <= 0.0) continue;
+          float m = dot(nl, normalize(w.xyz));
+          if (m < 0.8) continue;
+          float cap = smoothstep(0.8, 0.97, m);
+          float crack = smoothstep(0.09, 0.0, abs(snoise(vLocal * 6.0 + w.xyz * 9.0))) * smoothstep(0.84, 0.95, m);
+          col = mix(col, col * vec3(0.6, 0.3, 0.3), cap * 0.6 * w.w);
+          col = mix(col, vec3(0.45, 0.02, 0.03), crack * w.w);
+          tearA = max(tearA, (crack * 0.6 + cap * 0.15) * w.w);
+        }
+        float a = clamp(0.1 + fres*0.72 + uThick*0.16 + veins*0.05 + spot*uSpots*0.3 + tearA, 0.0, 0.95);
         gl_FragColor = vec4(col, a);
       }
     `,
@@ -444,6 +460,30 @@ export class CellBody {
   get object() { return this.group; }
 
   setScale(s) { this.root.scale.setScalar(s); }
+
+  // разрыв оболочки со стороны удара
+  wound(from, strength = 1) {
+    this.group.updateMatrixWorld(true);
+    const v = this.root.worldToLocal(from.clone());
+    v.y = Math.max(v.y, 0.4); // сверху камера — рану видно
+    v.x += (Math.random() - 0.5) * 0.4; v.z += (Math.random() - 0.5) * 0.4;
+    this.wounds = this.wounds || [];
+    if (this.wounds.length >= 4) this.wounds.shift();
+    this.wounds.push({ d: v.normalize(), w: Math.min(1, strength) });
+    this.syncWounds();
+  }
+  clearWounds() { this.wounds = []; this.syncWounds(); }
+  healWounds(k) {
+    if (!this.wounds?.length) return;
+    for (const w of this.wounds) w.w -= k;
+    this.wounds = this.wounds.filter((w) => w.w > 0);
+    this.syncWounds();
+  }
+  syncWounds() {
+    const arr = this.mu.uWounds.value;
+    for (let i = 0; i < 4; i++) { const w = this.wounds?.[i]; if (w) arr[i].set(w.d.x, w.d.y, w.d.z, w.w); else arr[i].set(0, 1, 0, 0); }
+  }
+  get wounded() { return this.wounds?.length || 0; }
 
   // Набор мутаций (id и количество для накопительных)
   setMutations(list) {

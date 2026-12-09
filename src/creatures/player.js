@@ -53,6 +53,7 @@ export class Player {
     this.shellMax = this.calcShellMax();
     this.shell = this.shellMax;
     this.body.setMutations(this.lineage.mutations);
+    this.body.clearWounds?.();
     this.body.setScale(SIZE_RADIUS[1]);
     this.visualScale = SIZE_RADIUS[1];
     this.body.object.visible = true;

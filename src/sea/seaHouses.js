@@ -223,7 +223,7 @@ export class SeaHouses {
       if (!m.alive) {
         if (m.hunter) { this.drop(m); continue; }
         m.t -= dt;
-        if (m.t <= 0 && p.pos.distanceTo(this.homes[m.key]) > 50) { m.alive = true; m.hp = m.hpMax; m.f.object.visible = true; m.pos.copy(this.homes[m.key]); m.pos.y = g.world.heightAt(m.pos.x, m.pos.z) + 3.5; }
+        if (m.t <= 0 && p.pos.distanceTo(this.homes[m.key]) > 50) { m.alive = true; m.hp = m.hpMax; m.f.object.visible = true; m.f.clearWounds?.(); m.pos.copy(this.homes[m.key]); m.pos.y = g.world.heightAt(m.pos.x, m.pos.z) + 3.5; }
         continue;
       }
       if (m.hunter) { m.life -= dt; if (m.life <= 0 || p.dead) { this.drop(m); if (!p.dead && m.alive) g.hud.toast(this.lines.huntersGone[m.key], 2.4); continue; } }

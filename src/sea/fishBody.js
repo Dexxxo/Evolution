@@ -59,6 +59,7 @@ function makeMaterial(opts, uniforms, kind) {
     const fragPars = `
       uniform vec3 uTop, uBelly, uStripe;
       uniform float uR, uTime, uPattern, uGlow, uHurt;
+      uniform vec4 uWounds[6];
       varying float vT; varying vec3 vLocal;
     `;
     let col;
@@ -68,6 +69,7 @@ function makeMaterial(opts, uniforms, kind) {
         float rays = 0.65 + 0.35 * sin(atan(vLocal.y, vLocal.z) * 40.0);
         diffuseColor.rgb = mix(diffuseColor.rgb, uStripe, 0.25) * rays;
         diffuseColor.a *= 0.55 + 0.45 * rays;
+        float wGlow = 0.0;
       `;
     } else {
       col = `
@@ -86,13 +88,35 @@ function makeMaterial(opts, uniforms, kind) {
         c *= 1.0 - spots * 0.18;
         // светлое брюшко и мягкий перелив
         c += vec3(0.08) * smoothstep(-0.2, -0.9, side);
+        // раны: синяк и три рваные полосы от зубов, поперёк тела
+        float wGlow = 0.0;
+        for (int i = 0; i < 6; i++) {
+          vec4 w = uWounds[i];
+          if (w.w <= 0.0) continue;
+          float da = ang - w.y; da = atan(sin(da), cos(da));
+          vec2 q = vec2((vT - w.x) / w.z, da / (w.z * 9.0));
+          float e = length(q * vec2(1.0, 0.65));
+          if (e > 1.3) continue;
+          // рваный край: полосы дрожат, как от зубов
+          float jag = sin(q.y * 17.0 + q.x * 5.0) * 0.035 + sin(q.y * 41.0) * 0.015;
+          float s = fract((q.x * 1.0 + q.y * 0.55) * 1.05 + 0.5 + jag);
+          float d = abs(s - 0.5);
+          float len = 1.0 - smoothstep(0.5, 0.95, e);
+          float cut = smoothstep(0.2, 0.1, d) * len;          // глубокий разрез
+          float rim = smoothstep(0.32, 0.2, d) * len - cut;     // воспалённый край
+          float bruise = 1.0 - smoothstep(0.15, 1.3, e);
+          c = mix(c, c * vec3(0.45, 0.22, 0.3), bruise * 0.8 * w.w);
+          c = mix(c, vec3(0.85, 0.08, 0.06), clamp(rim, 0.0, 1.0) * w.w);
+          c = mix(c, vec3(0.14, 0.0, 0.01), cut * w.w);
+          wGlow = max(wGlow, clamp(rim, 0.0, 1.0) * w.w);
+        }
         diffuseColor.rgb = c;
       `;
     }
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + fragPars)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + col)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uStripe * uGlow * 0.6 + vec3(1.0, 0.2, 0.1) * uHurt * 0.8;');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += uStripe * uGlow * 0.6 + vec3(1.0, 0.55, 0.45) * uHurt * 0.45 + vec3(0.6, 0.02, 0.02) * wGlow * 0.5;');
   };
   return m;
 }
@@ -194,6 +218,7 @@ export class FishBody {
       uTurn: { value: 0 }, uBite: { value: 0 }, uMouthY: { value: 0 }, uHingeZ: { value: 0 }, uJawT: { value: 0.1 }, uJawW: { value: 0.02 }, uCoil: { value: 0 },
       uTop: { value: new THREE.Color(o.top) }, uBelly: { value: new THREE.Color(o.belly) }, uStripe: { value: new THREE.Color(o.stripe) },
       uR: { value: o.R }, uPattern: { value: formKey === 'flock' || formKey === 'vital' ? 1 : 0.5 }, uGlow: { value: formKey === 'light' ? 0.6 : 0.05 }, uHurt: { value: 0 },
+      uWounds: { value: Array.from({ length: 6 }, () => new THREE.Vector4(0, 0, 0, 0)) },
     };
     this.time = Math.random() * 10;
     this.state = { bite: 0, hurt: 0, grow: 0 };
@@ -596,6 +621,32 @@ export class FishBody {
 
   setScale(s) { this.root.scale.setScalar(s); }
 
+  // рана со стороны удара: from — точка в мире, откуда кусали
+  wound(from, strength = 1) {
+    this.object.updateMatrixWorld(true);
+    const v = this.root.worldToLocal(from.clone());
+    const o = this.o;
+    const t = Math.max(0.1, Math.min(0.78, 0.5 - v.z / o.L + (Math.random() - 0.5) * 0.12));
+    const a = Math.atan2(v.y / (o.h || 1), v.x / (o.w || 1)) + (Math.random() - 0.5) * 0.6;
+    this.wounds = this.wounds || [];
+    if (this.wounds.length >= 6) this.wounds.shift();
+    this.wounds.push({ t, a, s: 0.07 + Math.random() * 0.03, w: Math.min(1, strength) });
+    this.syncWounds();
+  }
+  clearWounds() { this.wounds = []; this.syncWounds(); }
+  // заживление: раны бледнеют и исчезают
+  healWounds(k) {
+    if (!this.wounds?.length) return;
+    for (const w of this.wounds) w.w -= k;
+    this.wounds = this.wounds.filter((w) => w.w > 0);
+    this.syncWounds();
+  }
+  syncWounds() {
+    const arr = this.u.uWounds.value;
+    for (let i = 0; i < 6; i++) { const w = this.wounds?.[i]; arr[i].set(w ? w.t : 0, w ? w.a : 0, w ? w.s : 0, w ? w.w : 0); }
+  }
+  get wounded() { return this.wounds?.length || 0; }
+
   // speed — скорость плавания (0..1+), turn — скорость поворота
   update(dt, speed = 0.5, turn = 0) {
     this.time += dt * (0.6 + Math.min(1.6, speed) * this.o.swimK * 1.2);
@@ -604,7 +655,7 @@ export class FishBody {
     this.u.uTurn.value += (Math.max(-1, Math.min(1, turn)) - this.u.uTurn.value) * Math.min(1, dt * 6);
     this.state.bite = Math.max(0, this.state.bite - dt * 2.2);
     this.u.uBite.value = Math.sin(this.state.bite * Math.PI);
-    this.state.hurt = Math.max(0, this.state.hurt - dt * 2.5);
+    this.state.hurt = Math.max(0, this.state.hurt - dt * 5);
     this.u.uHurt.value = this.state.hurt;
     // рост мутации: тело светится и пульсирует
     if (this.glow0 === undefined) this.glow0 = this.u.uGlow.value;

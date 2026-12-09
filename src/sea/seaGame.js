@@ -260,6 +260,18 @@ export class SeaGame {
     // заморозка кадра на сильном ударе: эффекты идут в реальном времени, мир — почти стоит
     this.fx.update(dt);
     this.juice.update(dt);
+    // раны: заживают, когда оболочка почти цела; израненные истекают кровью
+    if (this.p.shell > this.p.shellMax * 0.75) this.fish.healWounds(dt * 0.06);
+    this.bleedT = (this.bleedT || 0) - dt;
+    if (this.bleedT <= 0) {
+      this.bleedT = 0.22;
+      const drip = (pos, f, k) => { if (f?.wounded && k < 0.6) this.effects.burst(pos, '#7a0806', 1 + (k < 0.3 ? 1 : 0), 0.6, 0.26, 1.4); };
+      drip(this.p.pos, this.fish, this.p.shell / this.p.shellMax);
+      for (const pk of this.life.packs) for (const m of pk.members) if (m.alive) drip(m.pos, m.f, m.hp / m.hpMax);
+      for (const m of this.houses.members) if (m.alive) drip(m.pos, m.f, m.hp / m.hpMax);
+      for (const sh of this.shadows) drip(sh.pos, sh.f, sh.hp / sh.hpMax);
+      if (this.boss.alive && this.boss.f) drip(this.boss.pos, this.boss.f, this.boss.hp / this.boss.hpMax);
+    }
     if (this.hitstop > 0) { this.hitstop -= dt; dt *= 0.08; }
     // атака
     this.held = !!actions.held;
@@ -538,6 +550,8 @@ export class SeaGame {
       if (kind !== 'hnest') this.fx.dealt(o, dmg, k, new THREE.Vector3(o.pos.x - p.pos.x, 0, o.pos.z - p.pos.z).normalize());
       this.juice.hit(o.pos, k < 0.1 ? '#b8c8d0' : '#ffffff', k < 0.1 ? 0.15 : Math.min(1, dmg / 20));
       if (k >= 0.1) this.juice.punch(o.f?.object, Math.min(0.35, 0.12 + dmg / 60));
+      // настоящая рана: рваный след зубов на боку, со стороны укуса
+      if (k >= 0.1 && dmg >= 2 && o.f?.wound) o.f.wound(p.pos, Math.min(1, 0.55 + dmg / 25));
       this.camera.shake = Math.max(this.camera.shake || 0, k < 0.1 ? 0.05 : Math.min(0.35, 0.1 + dmg / 60));
     }
     if (kind === 'crab' || kind === 'puffer' || kind === 'moray' || kind === 'corpse') { const dead = this.fauna.strike(kind, o, dmg); if (dead && kind !== 'corpse') { this.quests.onKill(kind, o); this.killFx(o, 0.8); } return dead; }
@@ -564,6 +578,7 @@ export class SeaGame {
   }
 
   hurt(n, by, attacker) {
+    if (attacker?.pos && n >= 3 && this.fish?.wound) this.fish.wound(attacker.pos, Math.min(1, 0.5 + n / this.p.shellMax * 2));
     const p = this.p;
     if (p.dead || p.god) return;
     // ответ тела на укус: камень ломает зубы, блеск слепит

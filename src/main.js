@@ -115,6 +115,7 @@ async function boot() {
   const cfxA = { camera, get p() { return player; }, world: { get time() { return S.time; } }, get fish() { return player.body; }, effects, audio, hud, hitstop: 0 };
   const cfx = new SeaFx(cfxA);
   ecosystem.on('playerHurt', (c) => {
+    if (c?.pos) player.body.wound?.(c.pos, 0.9);
     audio.hurt(); camera.shake = 0.55; buzz(70);
     if (c.key === 'grabber') onceHint('grabber', 'Хваталки охотятся на маленьких. Уплывай к золотому свету — туда они не суются', 7);
     if (c.key === 'inker') onceHint('inker', 'В водорослях прячутся чернильники. Свечение их отпугивает', 7);
@@ -131,6 +132,7 @@ async function boot() {
     cfx.dealt(c, dmg || 0, full ? 1 : 0.05, dir);
     juice.hit(c.pos, full ? '#ffffff' : '#b8c8d0', full ? Math.min(1, (dmg || 0) / 12) : 0.15);
     juice.punch(c.body?.object, full ? 0.32 : 0.12);
+    if (full && dmg >= 2) c.body?.wound?.(player.pos, Math.min(1, 0.5 + dmg / 12));
     juice.punch(player.body.object, 0.14, 0.15);
     camera.shake = Math.max(camera.shake, full ? 0.18 : 0.06);
     if (ep2.active) ep2.houses.onBite(c);
@@ -1420,6 +1422,7 @@ async function boot() {
           juice.wave(player.pos, '#ff4a3a', 2.5, 0.3, 0.25);
         }
         S.lastShell = player.shell;
+        if (player.shell > player.shellMax * 0.75) player.body.healWounds?.(wdt * 0.06);
       }
     }
 
