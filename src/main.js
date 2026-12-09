@@ -836,6 +836,7 @@ async function boot() {
     seaStory.update(dt);
     audio.seaZone(sea.world.zone || 'open');
     if (sea.p.dead && !S.seaDying) { S.seaDying = true; hud.toast(sea.p.deathCause === 'age' ? 'Жизнь прожита' : 'Гибель', 2.5); setTimeout(() => { seaDeath().finally(() => { S.seaDying = false; }); }, 2500); }
+    updateSeaGift(dt);
     hud.update(sea.p, dt, []);
     minimap.update(dt, sea.minimap());
     cards.update(dt);
@@ -1035,6 +1036,43 @@ async function boot() {
   const LOCKED = { btnAttack: 'Челюсть', btnDash: 'Рывок', btnSuck: 'Присоска' };
   for (const [id, mut] of Object.entries(LOCKED)) {
     $(id).addEventListener('pointerdown', () => { if ($(id).classList.contains('locked') && !sea.active) hud.showHint(`Эта кнопка откроется с мутацией «${mut}». Мутации даются за ДНК — ешь, и шкала внизу заполнится`, 4); });
+  }
+  // подарок в море: тот же жест, другие рыбы
+  function updateSeaGift(dt) {
+    const btn = $('btnGift');
+    giftScan -= dt;
+    if (giftScan <= 0) {
+      giftScan = 0.25;
+      giftC = !sea.cine && !sea.p.dead ? sea.houses.giftTarget(sea.p) : null;
+      btn.classList.toggle('hidden', !giftC);
+      if (giftC) {
+        const key = giftC.key, title = sea.houses.lines.title[key];
+        const left = Math.ceil(Math.max(0, (giftCd['sea' + key] || 0) - performance.now() / 1000));
+        const peace = sea.houses.hostile(giftC);
+        btn.querySelector('span').textContent = left > 0 ? `${title}: ещё ${left} с` : peace ? `Предложить мир · ${title}` : `Поделиться едой · ${title}`;
+        btn.classList.toggle('cd', left > 0);
+      }
+    }
+    if (!input.consume('gift') || !giftC || !giftC.alive) return;
+    const key = giftC.key, now = performance.now() / 1000, p = sea.p;
+    if ((giftCd['sea' + key] || 0) > now) { hud.showHint('Этот Дом ещё помнит прошлый подарок. Подожди немного', 2.5); return; }
+    if (p.satiety < 35) { hud.showHint('Мало сытости: поешь, чтобы было чем делиться', 3); return; }
+    p.satiety -= 25;
+    giftCd['sea' + key] = now + 40;
+    sea.effects.burst(giftC.pos, '#ff9ab8', 18, 2.2, 0.35);
+    sea.effects.ring(p.pos, '#ff9ab8', 24, 3, 0.4);
+    audio.tone?.(660, 0.3, 'sine', 0.04, 1.4);
+    const before = sea.houses.rel(key);
+    const how = sea.houses.gift(key);
+    const after = sea.houses.rel(key), title = sea.houses.lines.title[key];
+    const el = $('relPop');
+    el.innerHTML = '';
+    const b = document.createElement('b'); b.className = 'up'; b.textContent = '+' + (after - before);
+    const s = document.createElement('span'); s.textContent = ` ${title}: ${relWord(after)} (${after})${after < 15 ? ' · до Долга ' + (15 - after) : ''}${how === 'peace' ? ' · перемирие 45 с' : ''}`;
+    el.append(b, s); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    clearTimeout(S.relPopT); S.relPopT = setTimeout(() => el.classList.remove('on'), 3600);
+    if (!S.saidSeaGift) { S.saidSeaGift = true; hud.showHint('Отношения с Домами растут от подарков, спасённых рыб (отбей их от своры или Тени) и поручений — их дают главы Домов, если подплыть', 7); }
+    giftScan = 0;
   }
   $('btnGift').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); input.actions.gift = true; });
 

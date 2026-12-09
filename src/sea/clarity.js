@@ -119,11 +119,12 @@ export class Clarity {
     const told = (this.e.zonesTold ||= {});
     el.querySelector('b').textContent = Z.name;
     // правила места — подробно в первый раз, потом только название
-    el.querySelector('span').textContent = told[zn] ? '' : Z.rule;
-    told[zn] = true;
+    // правила места — подробно в первый раз; если сейчас висит подсказка, расскажем в следующий раз
+    const busy = document.getElementById('hint')?.classList.contains('on');
+    el.querySelector('span').textContent = told[zn] || busy ? '' : Z.rule;
+    if (!busy) told[zn] = true;
     el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
     // пока висит табличка с правилами — подсказка опускается ниже, чтобы не налезать
-    document.getElementById('hint')?.classList.toggle('low', !!el.querySelector('span').textContent);
     this.bannerT = first ? 4 : 5.5;
   }
 

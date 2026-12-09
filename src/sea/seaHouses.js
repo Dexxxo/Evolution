@@ -96,8 +96,33 @@ export class SeaHouses {
   tier(key) { const v = this.rel(key); return v <= -15 ? 'hostile' : v >= 15 ? 'friendly' : 'neutral'; }
   hostile(m) {
     if (m.hunter) return true;
+    if ((this.state(m.key).peaceUntil || 0) > this.g.world.time) return false; // перемирие после дара
     if (this.state(m.key).feud) return true;
     return (m.key === 'morg' && !this.g.L.blight) || (m.key === 'garr' && this.rel('garr') < 15); // Скверна: Морги считают своей
+  }
+  // подарок еды рыбе Дома: так в море заводят друзей
+  giftTarget(p, range = 7.5) {
+    let best = null, bd = range;
+    for (const m of this.members) {
+      if (!m.alive || m.hunter || (m.key === 'tzarra' && !this.g.lineage.era2.k07)) continue;
+      const d = m.pos.distanceTo(p.pos);
+      if (d < bd) { bd = d; best = m; }
+    }
+    return best;
+  }
+  gift(key) {
+    const st = this.state(key), g = this.g;
+    const hostile = st.feud || this.hostile({ key });
+    if (hostile) {
+      // враждебным дар — предложение мира: 45 секунд не нападают
+      st.peaceUntil = g.world.time + 45;
+      for (const m of this.members) if (m.key === key && !m.hunter) m.chase = false;
+      this.change(key, 12);
+      if (st.feud && this.rel(key) > -50) st.feud = false;
+      return 'peace';
+    }
+    this.change(key, { garr: 6, silve: 10, ardan: 15, tzarra: 10, morg: 10 }[key]);
+    return 'gift';
   }
   remember(key, ev) { this.state(key).mem.push({ ...ev, said: false, gen: this.g.lineage.generation }); }
 
@@ -222,7 +247,7 @@ export class SeaHouses {
       let fryRaid = null;
       if (m.hunter && m.feud && dP > 45) fryRaid = this.nearestFry(m.pos);
       const guard = !m.chase && st.debt && fromHome < 45 && this.foeOfPlayer(m.pos);
-      if (m.flee > 0 || (!m.hunter && m.key === 'silve' && this.tier('silve') !== 'friendly' && dP < 7)) {
+      if (m.flee > 0 || (!m.hunter && m.key === 'silve' && this.rel('silve') < 0 && dP < 5)) {
         target = m.pos.clone().add(m.pos.clone().sub(p.pos).setY(0).normalize().multiplyScalar(10)); sp = d.speed;
       } else if (fryRaid) {
         target = fryRaid.m.pos; sp = d.speed; ty = fryRaid.m.pos.y;

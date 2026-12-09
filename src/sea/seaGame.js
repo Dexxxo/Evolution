@@ -16,6 +16,7 @@ import { SeaPhysics } from './physics.js';
 import { SeaFx } from './fx.js';
 import { Quests } from '../story/quests.js';
 import { SeaEvents } from './events.js';
+import { GreyShadow } from './boss.js';
 import { SEA_HOUSE_COLOR } from './seaHouses.js';
 
 // размер Домов в море (их эволюция идёт своим темпом)
@@ -76,6 +77,7 @@ export class SeaGame {
       this.fx = new SeaFx(this);
       this.quests = this.makeQuests();
       this.events = new SeaEvents(this);
+      this.boss = new GreyShadow(this);
     }
     this.predators.build();
     this.brood.reset(heir);
@@ -96,6 +98,7 @@ export class SeaGame {
     this.clarity.reset();
     this.quests.reset();
     this.events.reset();
+    this.boss.remove();
     // кнопка Q: значок и название умения формы
     const btn = document.getElementById('btnDash'), A = ABILITY[this.form] || ABILITY.hunter;
     if (btn) { btn.querySelector('svg').innerHTML = A.icon; btn.setAttribute('aria-label', A.name); }
@@ -328,6 +331,9 @@ export class SeaGame {
     this.clarity.update(dt);
     this.quests.update(dt);
     this.events.update(dt);
+    // Седая Тень выходит после встречи с Тзаррой
+    if (!this.boss.f && this.lineage.era2.k07 && !this.lineage.era2.greyDead && !this.cine) this.boss.spawn();
+    this.boss.update(dt);
     const nk = (W.nightK || 0).toFixed(2), mk = (W.murkK || 0).toFixed(2);
     if (nk !== this.shadeN) { this.shadeN = nk; document.getElementById('nightShade').style.opacity = nk; }
     if (mk !== this.shadeM) { this.shadeM = mk; document.getElementById('murkShade').style.opacity = mk; }
@@ -498,6 +504,7 @@ export class SeaGame {
     if (kind !== 'fish' && kind !== 'corpse' && kind !== 'jelly') {
       let k = this.sizeFactor(kind, o);
       // Тень: жабры открыты, пока оглушена или разворачивается после промаха
+      if (kind === 'boss') k = o.stuck > 0 ? 1.5 : 0.05; // застрявшая — жабры открыты
       if (kind === 'shadow' && this.predators.vulnerable(o)) { k = Math.max(k, 1); if (!this.saidGills) { this.saidGills = true; this.hud.showHint('Жабры открыты! Пока Тень оглушена или разворачивается после промаха, укус бьёт в полную силу', 6); } }
       if (opts?.drain) k = Math.max(k, 0.4);
       if (k < 0.1 && (this.saidBig || 0) < this.world.time) { this.saidBig = this.world.time + 15; this.hud.toast('Слишком крупная — беги', 1.8); }
@@ -507,6 +514,7 @@ export class SeaGame {
     }
     if (kind === 'crab' || kind === 'puffer' || kind === 'moray' || kind === 'corpse') { const dead = this.fauna.strike(kind, o, dmg); if (dead && kind !== 'corpse') this.quests.onKill(kind, o); return dead; }
     if (kind === 'pack' || kind === 'shadow') this.houses.onPlayerHit(kind, o); // отбила рыбу Дома — долг
+    if (kind === 'boss') { this.boss.damage(dmg); return !o.alive; }
     if (kind === 'pack') { this.life.damage(o, dmg); if (!o.alive) this.quests.onKill('pack', o); return !o.alive; }
     if (kind === 'house') { this.quests.onBite(o.key); this.houses.damage(o, dmg); if (!o.alive) this.quests.onKill('house', o); return !o.alive; }
     if (kind === 'hnest') return this.houses.biteNest(o);
@@ -591,7 +599,8 @@ export class SeaGame {
       if (d < bd) { bd = d; best = { kind: 'fish', o: f }; }
     }
     for (const sh of this.shadows) { const d = sh.pos.distanceTo(p.pos) - 2 - (sh.chasing ? 4 : 0); if (d < bd) { bd = d; best = { kind: 'shadow', o: sh }; } }
-    for (const t of [...this.life.targets(), ...this.houses.targets(), ...this.fauna.targets()]) { const d = t.o.pos.distanceTo(p.pos) - t.bias; if (d < bd) { bd = d; best = { kind: t.o.kind, o: t.o }; } }
+    const bt = this.boss.target(p);
+    for (const t of [...this.life.targets(), ...this.houses.targets(), ...this.fauna.targets(), ...(bt ? [bt] : [])]) { const d = t.o.pos.distanceTo(p.pos) - t.bias; if (d < bd) { bd = d; best = { kind: t.o.kind, o: t.o }; } }
     return best;
   }
 
@@ -603,7 +612,7 @@ export class SeaGame {
     const pos = a.o.pos;
     if (a.t <= 0 || (a.kind !== 'shadow' && !a.o.alive) || p.dead) { this.atk = null; return null; }
     const mouth = p.pos.clone().add(new THREE.Vector3(Math.sin(p.heading), 0, Math.cos(p.heading)).multiplyScalar(p.radius * 0.9));
-    const reach = (a.kind === 'shadow' ? 2.6 : a.kind === 'jelly' ? 0.4 + a.o.R * 0.9 : a.kind === 'pack' || a.kind === 'house' || a.kind === 'moray' ? 1.1 : a.kind === 'corpse' ? 1.4 : 0.6) + p.radius * 0.6;
+    const reach = (a.kind === 'boss' ? 3.6 : a.kind === 'shadow' ? 2.6 : a.kind === 'jelly' ? 0.4 + a.o.R * 0.9 : a.kind === 'pack' || a.kind === 'house' || a.kind === 'moray' ? 1.1 : a.kind === 'corpse' ? 1.4 : 0.6) + p.radius * 0.6;
     const d = Math.hypot(pos.x - mouth.x, pos.z - mouth.z);
     if (d < reach && p.biteCd <= 0) {
       p.biteCd = 0.5;

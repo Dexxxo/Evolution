@@ -423,7 +423,7 @@ export class SeaWorld {
     this.bones = m;
     m.updateMatrixWorld(true);
     const v = new THREE.Vector3();
-    for (const s of m.userData.solids || []) { v.set(s.x, s.y, s.z); m.localToWorld(v); this.solids.push({ x: v.x, z: v.z, r: s.r, y0: v.y, y1: v.y }); }
+    for (const s of m.userData.solids || []) { v.set(s.x, s.y, s.z); m.localToWorld(v); this.solids.push({ x: v.x, z: v.z, r: s.r, y0: v.y, y1: v.y, bone: true }); }
     // глаза черепа медленно тлеют
     const eyes = m.userData.eyes, base = eyes.color.clone();
     this.ticks.push({ uTime: { set value(t) { eyes.color.copy(base).multiplyScalar(0.7 + 0.3 * Math.sin(t * 0.8)); } } });

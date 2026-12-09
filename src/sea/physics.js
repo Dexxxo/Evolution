@@ -62,6 +62,8 @@ export class SeaPhysics {
     for (const pk of g.life.packs) for (const m of pk.members) if (m.alive && near(m.pos, R)) out.push({ pos: m.pos, r: m.leader ? 0.8 : 0.62, m: m.leader ? 9 : 4, vel: m.vel, obj: m.f.object });
     for (const m of g.houses.members) if (m.alive && near(m.pos, R)) out.push({ pos: m.pos, r: 0.7 * m.R, m: m.size * m.size, vel: m.vel, obj: m.f.object });
     for (const sh of g.shadows) if (near(sh.pos, R)) out.push({ pos: sh.pos, r: 2.3, m: 36, vel: sh.vel, obj: sh.f.object });
+    const B = g.boss;
+    if (B?.alive && B.f && !(B.stuck > 0) && B.state !== 'charge' && near(B.pos, R)) out.push({ pos: B.pos, r: 3.6, m: 300, vel: B.vel, obj: B.f.object });
     for (const u of g.fauna.puffers) if (u.alive && near(u.pos, R)) out.push({ pos: u.pos, r: u.puff > 0.5 ? 1.05 : 0.55, m: u.puff > 0.5 ? 6 : 3, obj: u.f.object, spiky: u.puff > 0.5 });
     for (const j of g.life.jellies) if (j.alive && near(j.pos, R)) out.push({ pos: j.pos, r: 0.75 * j.R, m: 1.5, vel: j.vel, obj: j.root });
     for (const c of g.fauna.corpses) if (near(c.pos, R)) out.push({ pos: c.pos, r: 0.6, m: 2, obj: c.f.object });

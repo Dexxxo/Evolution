@@ -14,7 +14,7 @@ import * as THREE from 'three';
 //   home(key) -> Vector3, spot(name) -> {x, z}, y(x, z), rel(key), change(key, d), reward(dna), feedOut(n) -> bool,
 //   title(key), color(key), blocked() }
 
-const OFFER_R = 6, RETURN_R = 5, PICK_R = 2.2, COOLDOWN = 90;
+const OFFER_R = 8, RETURN_R = 5, PICK_R = 2.2, COOLDOWN = 90;
 
 export class Quests {
   constructor(A, defs) {

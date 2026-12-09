@@ -167,6 +167,7 @@ export class SeaStory {
       { done: !!e.laid, text: G.lay },
       { done: !!e.hallSeen, text: G.heir },
       { done: !!e.k07, text: G.tzarra },
+      { done: !!e.greyDead, text: G.boss },
     ];
   }
 
@@ -189,7 +190,7 @@ export class SeaStory {
       this.el.classList.toggle('hidden', !show);
       if (show) {
         const ql = this.sea.quests?.line(), el2 = this.sea.events?.line();
-        const txt = `${4 - left.length + 1}/4 · ${left[0].text}` + (ql ? '\n' + ql : '') + (el2 ? '\n◆ ' + el2 : '');
+        const txt = `${gs.length - left.length + 1}/${gs.length} · ${left[0].text}` + (ql ? '\n' + ql : '') + (el2 ? '\n◆ ' + el2 : '');
         if (this.el.lastChild.textContent !== txt) this.el.lastChild.textContent = txt;
       }
     }

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 // Над целью и над опасными врагами: имя, размер и полоска здоровья. Под целью — кольцо:
 // зелёное — добыча, жёлтое — равный, красное — опасен (слишком крупный).
 
-const NAMES = { shadow: 'Тень', fish: 'Серебрянка', jelly: 'Медуза', crab: 'Краб', puffer: 'Колючка', moray: 'Мурена', corpse: 'Тело', pack: 'Барракуда' };
+const NAMES = { shadow: 'Тень', fish: 'Серебрянка', jelly: 'Медуза', crab: 'Краб', puffer: 'Колючка', moray: 'Мурена', corpse: 'Тело', pack: 'Барракуда', boss: 'Седая Тень' };
 
 export class TargetUi {
   constructor(game) {
