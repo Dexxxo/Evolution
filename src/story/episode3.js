@@ -293,6 +293,26 @@ export class Episode3 {
       setTimeout(() => this.hud.showHint('Плыви в Разлом, на север. Бей кристаллы, когда он замрёт', 6), 5200);
     }
     if (st.called && player.pos.z < -104 && !player.dead && player.size === 3) this.startFight();
+    this.showGoal(dt);
+  }
+
+  // цель на экране: что сделать до боя и кто придёт на помощь
+  showGoal(dt) {
+    this.goalT = (this.goalT || 0) - dt;
+    if (this.goalT > 0) return;
+    this.goalT = 0.5;
+    const el = document.getElementById('goal'), st = this.st, p = this.player;
+    if (!el) return;
+    const show = !st.done && !this.fight && !p.dead;
+    el.classList.toggle('hidden', !show);
+    if (!show) return;
+    const R = this.houses.rels(p), NAME = { garr: 'Гарры', silve: 'Сильвэ', ardan: 'Арданы', tzarra: 'Тзарра' };
+    const allies = Object.keys(ALLY_N).map((k) => ((R[k] || 0) >= 15 ? `${NAME[k]} ✓` : `${NAME[k]} ${R[k] || 0}`)).join(', ');
+    const lines = st.called
+      ? ['Плыви в Разлом на север — бой с Пожирателем', `Придут: ${allies}`]
+      : [`${p.size === 3 ? '✓' : '○'} Взрослая ${p.size}/3 · ${st.raids >= 1 ? '✓' : '○'} Переживи набег у Источника`, `Союзники (нужно 15): ${allies}`];
+    const txt = lines.join('\n');
+    if (el.lastChild.textContent !== txt) el.lastChild.textContent = txt;
   }
 
   onDeath() {

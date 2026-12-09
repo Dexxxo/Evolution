@@ -18,9 +18,9 @@ export class Director {
     eco.on('shove', (c) => {
       if (c.key !== 'garr') return;
       if (!this.flags.garrLine) { this.flags.garrLine = true; this.say(c, this.lines.neighbors.garr, 0); }
-      else this.say(c, this.rng.pick(this.lines.garr), 6);
+      else this.say(c, this.rng.pick(this.relLines('garr')), 6);
     });
-    eco.on('ardanShows', (c) => this.say(c, this.rng.pick(this.lines.ardan), 10));
+    eco.on('ardanShows', (c) => this.say(c, this.rng.pick(this.relLines('ardan')), 10));
     eco.on('tzarraNear', (c) => {
       if (this.tzarraSaidGen === this.player.lineage.generation) return;
       this.tzarraSaidGen = this.player.lineage.generation;
@@ -28,6 +28,14 @@ export class Director {
       this.say(c, this.rng.pick(pool), 0, 4.5);
     });
     eco.on('bitFounder', (c) => this.say(c, this.lines.founderBitten[c.key], 8));
+  }
+
+  // слова зависят от того, как Дом относится к роду
+  relLines(key) {
+    const v = this.player?.lineage?.rel?.[key] || 0;
+    const by = this.lines.byRel?.[key];
+    if (!by) return this.lines[key];
+    return v <= -50 ? by.feud : v <= -15 ? by.grudge : v >= 15 ? by.debt : by.neutral;
   }
 
   say(c, text, minGap = 4, sec = 3.6) {

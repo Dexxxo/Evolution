@@ -955,7 +955,8 @@ async function boot() {
       if (giftC) {
         const key = giftC.house || giftC.key;
         const left = Math.ceil(Math.max(0, (giftCd[key] || 0) - performance.now() / 1000));
-        btn.querySelector('span').textContent = left > 0 ? `${HOUSE_TITLE[key]}: ещё ${left} с` : `Поделиться едой · ${HOUSE_TITLE[key]}`;
+        const feud = ep2.houses.rel(key) <= -50;
+        btn.querySelector('span').textContent = left > 0 ? `${HOUSE_TITLE[key]}: ещё ${left} с` : feud ? `Предложить мир · ${HOUSE_TITLE[key]}` : `Поделиться едой · ${HOUSE_TITLE[key]}`;
         btn.classList.toggle('cd', left > 0);
       }
     }
@@ -971,9 +972,13 @@ async function boot() {
     effects.burst(giftC.pos, '#ff9ab8', 18, 2.2, 0.35);
     effects.ring(player.pos, '#ff9ab8', 24, 3, 0.4);
     audio.tone?.(660, 0.3, 'sine', 0.04, 1.4);
-    ep2.houses.gift(key);
+    if (ep2.houses.gift(key) === 'peace') hud.showHint(`${HOUSE_TITLE[key]} принял дар. Пока длится перемирие, они не нападают. Ещё подарки — и кровная обида уйдёт`, 5);
     if (!S.saidGift) { S.saidGift = true; hud.showHint('Каждый Дом ценит своё: Арданы — подарки, Гарры — силу (убей хищника у них на глазах), все — спасённых родичей. Укусишь — обидятся', 7); }
     giftScan = 0;
+  }
+  const LOCKED = { btnAttack: 'Челюсть', btnDash: 'Рывок', btnSuck: 'Присоска' };
+  for (const [id, mut] of Object.entries(LOCKED)) {
+    $(id).addEventListener('pointerdown', () => { if ($(id).classList.contains('locked') && !sea.active) hud.showHint(`Эта кнопка откроется с мутацией «${mut}». Мутации даются за ДНК — ешь, и шкала внизу заполнится`, 4); });
   }
   $('btnGift').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); input.actions.gift = true; });
 

@@ -53,6 +53,8 @@ export class Houses {
     this.active = false;
     this.hunt = false;   // событие «Охота Гарров»
     this.sister = null;  // «Клетка-сестра»
+    this.peace = {};     // перемирие после подарка: Дом не нападает
+    this.coolT = 0;
   }
 
   // отношения хранятся в роду и наследуются
@@ -70,15 +72,22 @@ export class Houses {
 
   // подарок еды: клетки делятся питательными веществами — так и заводят друзей
   static GIFT = { garr: 6, silve: 10, ardan: 15, tzarra: 10, morg: 10 };
-  gift(key) { this.change(key, Houses.GIFT[key], 'gift'); }
+  gift(key) {
+    // при кровной обиде подарок — предложение мира: Дом на время перестаёт нападать
+    if (this.rel(key) <= -50) { this.peace[key] = 45; this.change(key, 12, 'peace'); return 'peace'; }
+    this.change(key, Houses.GIFT[key], 'gift');
+    return 'gift';
+  }
+  feud(key) { return this.rel(key) <= -50 && !(this.peace[key] > 0); }
 
   // мирная клетка Дома рядом с игроком (кому можно поделиться едой)
-  giftTarget(p, range = 4.5) {
+  giftTarget(p, range = 6.5) {
     let best = null, bd = range;
     for (const c of this.eco.creatures) {
       if (!c.alive || c.isSister) continue;
       const key = c.house || (c.founder ? c.key : null);
-      if (!key || c.huntingPlayer || this.rel(key) <= -50 || (this.hunt && key === 'garr')) continue;
+      if (!key || (this.hunt && key === 'garr')) continue;
+      if (c.huntingPlayer && this.rel(key) > -50) continue;
       const d = c.pos.distanceTo(p.pos) - c.radius - p.radius;
       if (d < bd) { bd = d; best = c; }
     }
@@ -167,6 +176,14 @@ export class Houses {
     if (!this.active) return;
     this.player = player;
     this.members = this.members.filter((c) => c.alive);
+    for (const k of Object.keys(this.peace)) this.peace[k] -= dt;
+    // обиды со временем остывают: пока живёшь мирно, каждые 20 секунд чуть-чуть
+    this.coolT += dt;
+    if (this.coolT > 20) {
+      this.coolT = 0;
+      const r = this.rels(player);
+      for (const k of HOUSE_KEYS) if ((r[k] || 0) < (k === 'morg' ? -20 : 0)) r[k] += 1;
+    }
     for (const key of HOUSE_KEYS) {
       const st = this.state[key];
       const head = this.eco.founders[key];
@@ -239,7 +256,7 @@ Creature.prototype.behaviors.house = function house(dt, ctx, p, toP) {
   if (this.fleeT > 0 && key !== 'morg') { this.flee(p.pos, this.speed * 1.4, dt); return; }
 
   if (key === 'garr') {
-    const hostile = (rel <= -50 || H.hunt) && !p.dead;
+    const hostile = (H.feud(key) || H.hunt) && !p.dead;
     if (hostile) {
       // охота на игрока и дочерей
       let target = toP < 16 ? p : null, bd = toP;
@@ -294,8 +311,8 @@ Creature.prototype.behaviors.house = function house(dt, ctx, p, toP) {
       return;
     }
   }
-  if (key === 'ardan' && rel <= -50 && toP < 10) { this.flee(p.pos, this.speed, dt); return; }
-  if (key === 'silve' && toP < 5 && !p.dead) { this.flee(p.pos, this.speed, dt); return; }
+  if (key === 'ardan' && H.feud(key) && toP < 10) { this.flee(p.pos, this.speed, dt); return; }
+  if (key === 'silve' && rel < 0 && toP < 5 && !p.dead) { this.flee(p.pos, this.speed, dt); return; }
 
   if (key === 'morg') {
     // ищет живое тепло у Разлома и «успокаивает» его
