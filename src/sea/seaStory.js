@@ -188,7 +188,8 @@ export class SeaStory {
       const show = !e.ep4done && left.length;
       this.el.classList.toggle('hidden', !show);
       if (show) {
-        const txt = `${4 - left.length + 1}/4 · ${left[0].text}`;
+        const ql = this.sea.quests?.line();
+        const txt = `${4 - left.length + 1}/4 · ${left[0].text}` + (ql ? '\n' + ql : '');
         if (this.el.lastChild.textContent !== txt) this.el.lastChild.textContent = txt;
       }
     }

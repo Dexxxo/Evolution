@@ -311,6 +311,8 @@ export class Episode3 {
     const lines = st.called
       ? ['Плыви в Разлом на север — бой с Пожирателем', `Придут: ${allies}`]
       : [`${p.size === 3 ? '✓' : '○'} Взрослая ${p.size}/3 · ${st.raids >= 1 ? '✓' : '○'} Переживи набег у Источника`, `Союзники (нужно 15): ${allies}`];
+    const ql = this.questLine?.();
+    if (ql) lines.push(ql);
     const txt = lines.join('\n');
     if (el.lastChild.textContent !== txt) el.lastChild.textContent = txt;
   }

@@ -14,6 +14,8 @@ import { TargetUi } from './targetUi.js';
 import { Clarity } from './clarity.js';
 import { SeaPhysics } from './physics.js';
 import { SeaFx } from './fx.js';
+import { Quests } from '../story/quests.js';
+import { SEA_HOUSE_COLOR } from './seaHouses.js';
 
 // размер Домов в море (их эволюция идёт своим темпом)
 const HOUSE_SIZE = { tzarra: 5, silve: 3, garr: 3, ardan: 2, morg: 3 };
@@ -71,6 +73,7 @@ export class SeaGame {
       this.clarity = new Clarity(this, this.bestiary || []);
       this.physics = new SeaPhysics(this);
       this.fx = new SeaFx(this);
+      this.quests = this.makeQuests();
     }
     this.predators.build();
     this.brood.reset(heir);
@@ -89,6 +92,7 @@ export class SeaGame {
     if (hs === 2) { this.p.size = 2; this.p.growth = 55; this.p.shellMax = Math.round(this.p.shellMax * 1.25); this.p.shell = this.p.shellMax; }
     (this.ab ||= new Abilities(this)).reset();
     this.clarity.reset();
+    this.quests.reset();
     // кнопка Q: значок и название умения формы
     const btn = document.getElementById('btnDash'), A = ABILITY[this.form] || ABILITY.hunter;
     if (btn) { btn.querySelector('svg').innerHTML = A.icon; btn.setAttribute('aria-label', A.name); }
@@ -319,6 +323,7 @@ export class SeaGame {
     this.life.update(dt);
     this.houses.update(dt);
     this.clarity.update(dt);
+    this.quests.update(dt);
     this.fauna.update(dt);
     if (actions.divide) this.brood.lay();
     this.brood.update(dt);
@@ -341,6 +346,38 @@ export class SeaGame {
 
   // реплика рыбы Дома над морем
   news(text) { this.clarity?.news(text); }
+
+  // поручения Домов моря
+  makeQuests() {
+    const g = this, Z = SEA.zones;
+    return new Quests({
+      scene: this.world.scene, effects: this.effects, hud: this.hud, audio: this.audio,
+      store: () => (g.lineage.era2.quests ||= {}),
+      player: () => g.p,
+      time: () => g.world.time,
+      has: (need) => !!g.lineage.era2[need],
+      giver: (key) => {
+        const H = g.houses;
+        if (key === 'tzarra' && !g.lineage.era2.k07) return null;
+        const m = H.members.find((x) => x.key === key && x.head && x.alive) || H.members.find((x) => x.key === key && x.alive && !x.hunter);
+        if (!m) return null;
+        return { pos: m.pos, say: (t) => g.say(H.name(m), SEA_HOUSE_COLOR[key], t) };
+      },
+      home: (key) => g.houses.homes[key],
+      spot: (name) => {
+        if (name === 'bones') { const a = g.rng.float(0, 6.28); return { x: Z.bones.x + Math.cos(a) * 30, z: Z.bones.z + Math.sin(a) * 30 }; }
+        return { x: g.rng.float(-50, 50), z: -132 };
+      },
+      y: (x, z) => g.world.heightAt(x, z) + 0.6,
+      rel: (key) => g.houses.rel(key),
+      change: (key, d) => g.houses.change(key, d),
+      reward: (dna) => g.eat({ sat: 0, dna, grow: dna * 0.6 }),
+      feedOut: (n) => { if (g.p.satiety < n + 5) return false; g.p.satiety -= n; return true; },
+      title: (key) => g.houses.lines.title[key], color: (key) => SEA_HOUSE_COLOR[key],
+      blocked: () => g.cine || g.p.dead,
+      news: (t) => g.news(t),
+    }, this.questsData || {});
+  }
 
   // кусать можно только пастью: пасть впереди тела и смотрит на жертву
   mouthReach(m, reach, len = 0.9) {
@@ -461,10 +498,10 @@ export class SeaGame {
       if (dmg > 2) this.fauna.bleed(o.pos, 0.7);
       if (kind !== 'hnest') this.fx.dealt(o, dmg, k, new THREE.Vector3(o.pos.x - p.pos.x, 0, o.pos.z - p.pos.z).normalize());
     }
-    if (kind === 'crab' || kind === 'puffer' || kind === 'moray' || kind === 'corpse') return this.fauna.strike(kind, o, dmg);
+    if (kind === 'crab' || kind === 'puffer' || kind === 'moray' || kind === 'corpse') { const dead = this.fauna.strike(kind, o, dmg); if (dead && kind !== 'corpse') this.quests.onKill(kind, o); return dead; }
     if (kind === 'pack' || kind === 'shadow') this.houses.onPlayerHit(kind, o); // отбила рыбу Дома — долг
-    if (kind === 'pack') { this.life.damage(o, dmg); return !o.alive; }
-    if (kind === 'house') { this.houses.damage(o, dmg); return !o.alive; }
+    if (kind === 'pack') { this.life.damage(o, dmg); if (!o.alive) this.quests.onKill('pack', o); return !o.alive; }
+    if (kind === 'house') { this.quests.onBite(o.key); this.houses.damage(o, dmg); if (!o.alive) this.quests.onKill('house', o); return !o.alive; }
     if (kind === 'hnest') return this.houses.biteNest(o);
     if (kind === 'shadow') {
       o.hp -= dmg; o.f.state.hurt = 1; o.angry = 15;
@@ -660,7 +697,7 @@ export class SeaGame {
     const dots = this.shadows.filter((s) => s.pos.distanceTo(p.pos) < see).map((s) => ({ x: s.pos.x, z: s.pos.z, c: '#ff3a2a', r: 2.2, scale: 1.4, pulse: s.chasing, label: 'Тень' }));
     for (const s of this.schools) dots.push({ x: s.c.x, z: s.c.z, c: '#e8f2ff', r: 1.6, scale: 1 });
     dots.push(...this.life.dots(see), ...this.houses.dots(see), ...this.fauna.dots(see));
-    const marks = [...this.brood.marks(), ...this.fauna.marks()];
+    const marks = [...this.brood.marks(), ...this.fauna.marks(), ...this.quests.marks()];
     if (!this.lineage.era2.k07) marks.push({ x: this.houses.tzarraSpot.x, z: this.houses.tzarraSpot.z, type: 'star', c: '#4fe08a' });
     return { R: SEA.radius, zones, player: p.pos, heading: p.heading, dots, marks, threat: this.threat };
   }

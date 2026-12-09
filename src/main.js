@@ -28,6 +28,7 @@ import { LEGACY } from './sea/legacy.js';
 import { FishBody } from './sea/fishBody.js';
 import { DEV_R } from './creatures/devourer.js';
 import { HOUSE_KEYS, HOUSE_TITLE, HOUSE_NAMES, relWord } from './world/houses.js';
+import { Quests } from './story/quests.js';
 import { Cutscenes } from './story/cutscenes.js';
 import { Cine } from './ui/cine.js';
 
@@ -42,7 +43,7 @@ function setLoad(p, note) { $('loadFill').style.width = Math.round(p * 100) + '%
 
 async function boot() {
   setLoad(0.1, 'Мир пробуждается…');
-  const [mutationsData, creaturesData, lines, traitsData, k00, lines2, lines3, seaMutData, lines4, bestiary] = await Promise.all(['data/mutations.json', 'data/creatures.json', 'data/lines/ep01.json', 'data/traits.json', 'data/cutscenes/k00.json', 'data/lines/ep02.json', 'data/lines/ep03.json', 'data/sea_mutations.json', 'data/lines/ep04.json', 'data/bestiary.json'].map((u) => fetch(u).then((r) => r.json())));
+  const [mutationsData, creaturesData, lines, traitsData, k00, lines2, lines3, seaMutData, lines4, bestiary, questsData] = await Promise.all(['data/mutations.json', 'data/creatures.json', 'data/lines/ep01.json', 'data/traits.json', 'data/cutscenes/k00.json', 'data/lines/ep02.json', 'data/lines/ep03.json', 'data/sea_mutations.json', 'data/lines/ep04.json', 'data/bestiary.json', 'data/quests.json'].map((u) => fetch(u).then((r) => r.json())));
   const book = new MutationBook(mutationsData);
 
   const qualityName = store.get('quality', pickDefaultQuality());
@@ -95,7 +96,7 @@ async function boot() {
   const shadow = new Prologue(k00, renderer, audio);
   const cutscenes = new Cutscenes({ scene, camera, player, cradle, effects, audio, cine, renderer });
   const ep2 = new Episode2({ scene, eco: ecosystem, effects, food, cradle, hud, audio, bubbles, lines: lines2, rng, hooks: { scaleFound: () => playScaleVision(), climax: () => playEnding2() } });
-  const sea = new SeaGame({ renderer, camera, input, hud, audio, quality: QUALITY[qualityName], broodLines: lines4.brood, houseLines: lines4.houses, bestiary, hooks: { offerMutation: () => offerSeaMutation() } });
+  const sea = new SeaGame({ renderer, camera, input, hud, audio, quality: QUALITY[qualityName], broodLines: lines4.brood, houseLines: lines4.houses, bestiary, questsData: questsData.sea, hooks: { offerMutation: () => offerSeaMutation() } });
   const seaStory = new SeaStory({ sea, cine, audio, hud, lines: lines4, blocked: () => S.choosing || S.paused || S.mode !== 'play', onEpisodeDone: () => playEnding4() });
   const minimap = new Minimap($('minimap'), $('threatArrow'), $('dangerVignette'));
   const ep3 = new Episode3({ scene, eco: ecosystem, effects, cradle, hud, audio, bubbles, lines: lines3, rng, camera, houses: ep2.houses, hooks: { climax: () => playEnding3() } });
@@ -120,11 +121,13 @@ async function boot() {
   ecosystem.on('playerBite', (c) => {
     audio.bite(); log.bites++;
     if (ep2.active) ep2.houses.onBite(c);
+    if (ep2.active) questsI.onBite(c.house || (c.founder ? c.key : null));
     if (c.def.behavior === 'hunter' && ecosystem.kin('daughter').some((d) => d.pos.distanceTo(c.pos) < 6)) log.protectedDaughter = true;
   });
   ecosystem.on('shove', () => log.shoved++);
   ecosystem.on('killed', (c, by) => {
     if (ep2.active) { ep2.houses.onKilled(c, by, player); if (by === player && c.house && c.house !== 'morg') log.houseKills = (log.houseKills || 0) + 1; }
+    if (by === player && ep2.active) questsI.onKill(c.house ? 'house' : c.def.behavior, c);
     if (by === player) { player.kills++; log.kills[c.key] = (log.kills[c.key] || 0) + 1; audio.kill(); onceHint('meat', 'Останки — тоже еда. Подбери их', 5); }
     if (c.kin && by && c.def.behavior === 'daughter') log.daughtersLost++;
     if (c.kin && by) { audio.kinLost(); buzz([60, 60, 120]); hud.toast(c.def.behavior === 'daughter' ? 'Дочь погибла' : 'Родственница погибла', 2.6); player.lostDaughters = (player.lostDaughters || 0) + 1; }
@@ -254,6 +257,7 @@ async function boot() {
     const st2 = player.lineage.ep2, st3 = player.lineage.ep3;
     if (ep2.active && !player.lineage.scale && ep2.scale && (st2?.said?.tzScale || st2?.said?.scale)) marks.push({ type: 'star', x: -42, z: -126, c: '#ffd27a' });
     if (ep2.active && st2?.called && !st2.done) marks.push({ type: 'goal', x: 0, z: -118, c: '#ffd27a' });
+    if (ep2.active) marks.push(...questsI.marks());
     if (ep3.active && !st3?.done) {
       if (ep3.dev?.body.object.visible) {
         const dv = ep3.dev;
@@ -311,6 +315,7 @@ async function boot() {
   function onEat(kind, f, at) {
     const grew = player.feed(f);
     ep2.onEat(kind);
+    if (ep2.active) questsI.onEat(kind);
     log.ate[kind] = (log.ate[kind] || 0) + 1;
     if (player.size === 3) log.maturity = true;
     effects.burst(at, kind === 'algae' ? '#8dff9a' : '#ffe39a', 10, 2.5, 0.3);
@@ -942,6 +947,54 @@ async function boot() {
     }
     $('housesPanel').classList.remove('hidden');
   });
+  // ---------- поручения Домов Колыбели ----------
+  const Q_COLOR = { garr: '#ff8a6a', silve: '#e8ecff', ardan: '#8fc4ff', tzarra: '#9ff0a0', morg: '#c9a4ff' };
+  const questsI = new Quests({
+    scene, effects, hud, audio,
+    store: () => (player.lineage.questsI ||= {}),
+    player: () => player,
+    time: () => S.time,
+    has: () => true,
+    giver: (key) => {
+      const f = ecosystem.founders[key];
+      if (!f || !f.alive) return null;
+      return { pos: f.pos, say: (t) => { director.lastSay[key] = director.time + 8; bubbles.say(f, f.name || HOUSE_NAMES[key][0], t, Q_COLOR[key], 6); } };
+    },
+    home: (key) => ecosystem.founders[key]?.pos,
+    spot: (name) => name === 'riftEdge' ? { x: rng.float(-40, 40), z: -97 } : { x: rng.chance(0.5) ? rng.float(-62, -40) : rng.float(40, 62), z: rng.float(-80, -30) },
+    y: () => 0,
+    rel: (key) => ep2.houses.rel(key),
+    change: (key, d) => ep2.houses.change(key, d, 'quest'),
+    reward: (dna) => player.feed({ satiety: 0, dna, growth: dna * 0.5 }),
+    feedOut: (n) => { if (player.satiety < n + 5) return false; player.satiety -= n; return true; },
+    title: (key) => HOUSE_TITLE[key], color: (key) => Q_COLOR[key],
+    blocked: () => S.mode !== 'play' || !ep2.active,
+  }, questsData.cradle);
+  ep3.questLine = () => questsI.line();
+
+  // цель на экране в эпизодах 1–2 (в эпизоде 3 её показывает сам эпизод)
+  let goalT = 0;
+  function cradleGoal(dt) {
+    goalT -= dt;
+    if (goalT > 0 || ep3.active || sea.active) return;
+    goalT = 0.5;
+    const el = $('goal'), p = player, L = p.lineage;
+    let lines = null;
+    if (ep2.active) {
+      const st = L.ep2;
+      if (st && !st.done) {
+        lines = st.called ? ['Плыви на север, к Разлому'] : [`${p.size === 3 ? '✓' : '○'} Взрослая ${p.size}/3 · ${Math.min(2, L.generation - st.startGen) >= 2 ? '✓' : '○'} Поколения ${Math.min(2, L.generation - st.startGen)}/2 (дели клетку)`];
+        if (!L.scale && !questsI.line()) lines.push('☆ Тзарра знает, где лежит Чешуя');
+      }
+    } else if (!S.episodeDone && S.tut.step >= 2) {
+      lines = [`${p.size === 3 ? '✓' : '○'} Размер ${p.size}/3 · ${L.mutations.length >= 4 ? '✓' : '○'} Мутации ${Math.min(4, L.mutations.length)}/4`, `${L.generation >= 3 ? '✓' : '○'} Поколение ${Math.min(3, L.generation)}/3 — копи запас и дели клетку`];
+    }
+    const ql = ep2.active ? questsI.line() : '';
+    if (lines && ql) lines.push(ql);
+    el.classList.toggle('hidden', !lines || p.dead);
+    if (lines) { const txt = lines.join('\n'); if (el.lastChild.textContent !== txt) el.lastChild.textContent = txt; }
+  }
+
   // ---------- подарок еды Дому ----------
   const giftCd = {};
   let giftC = null, giftScan = 0;
@@ -1333,6 +1386,8 @@ async function boot() {
       }
       // поделиться едой с мирной клеткой Дома — так растут отношения
       updateGift(dt, frozen);
+      if (ep2.active) questsI.update(dt);
+      cradleGoal(dt);
       let dashReq = input.consume('dash');
       if (input.consume('divide') && !frozen) divide();
       // вспыльчивая сама бросается на врагов
