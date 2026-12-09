@@ -243,6 +243,8 @@ export class Ecosystem {
     let best = null, bs = Infinity;
     for (const c of this.creatures) {
       if (!c.alive || !this.canPlayerBite(p, c)) continue;
+      // своих и мирных не трогаем: клетку Дома можно укусить, только коснувшись её самой
+      if ((c.house || c.founder || c.isAlly || c.isSister) && !c.huntingPlayer) continue;
       const d = c.pos.distanceTo(p.pos) - c.radius - p.radius;
       if (d > range) continue;
       const attacker = c.huntingPlayer || (c.chasing && c.chasing.kin);

@@ -7,6 +7,11 @@
 <meta name="claude:search" content="Эволюция — 3D-игра про эволюцию рода в фэнтези-мире. Игрок управляет живой клеткой в светящемся первобытном океане, ест водоросли и стайки искорок, растёт и выбирает мутации, которые меняют облик клетки. Похожа на клеточный этап Spore; работает в браузере на компьютере и телефоне.">
 <meta name="theme-color" content="#0b2b33">
 <meta name="color-scheme" content="dark only">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+SC:wght@500;700&family=Alegreya+Sans:wght@400;500;700&display=swap" rel="stylesheet">
@@ -54,6 +59,7 @@
       <div class="bar food" id="foodBar"><span>Сытость</span><b><i id="foodFill"></i></b></div>
       <div class="bar frost hidden" id="frostBar"><span>Иней</span><b><i id="frostFill"></i></b></div>
       <div class="kin-line hidden" id="kinLine"></div>
+      <div class="daughters" id="daughters"></div>
     </div>
   </div>
   <div class="hud-right">
@@ -71,8 +77,9 @@
     </svg>
     <div class="dna-label">ДНК</div>
   </div>
-  <div class="daughters" id="daughters"></div>
   <div class="hint" id="hint"></div>
+  <button class="gift hidden" id="btnGift"><i>♥</i><span></span></button>
+  <div class="rel-pop" id="relPop"></div>
   <div class="toast" id="toast"></div>
   <div class="flash" id="flash"></div>
   <div class="goal hidden" id="goal"><b>Цель</b><span></span></div>

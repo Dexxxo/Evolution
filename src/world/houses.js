@@ -65,6 +65,24 @@ export class Houses {
     const to = Math.max(-100, Math.min(100, from + d));
     r[key] = to;
     if (relWord(from) !== relWord(to)) this.hooks.relChanged?.(key, from, to, why);
+    this.hooks.relDelta?.(key, from, to, why);
+  }
+
+  // подарок еды: клетки делятся питательными веществами — так и заводят друзей
+  static GIFT = { garr: 6, silve: 10, ardan: 15, tzarra: 10, morg: 10 };
+  gift(key) { this.change(key, Houses.GIFT[key], 'gift'); }
+
+  // мирная клетка Дома рядом с игроком (кому можно поделиться едой)
+  giftTarget(p, range = 4.5) {
+    let best = null, bd = range;
+    for (const c of this.eco.creatures) {
+      if (!c.alive || c.isSister) continue;
+      const key = c.house || (c.founder ? c.key : null);
+      if (!key || c.huntingPlayer || this.rel(key) <= -50 || (this.hunt && key === 'garr')) continue;
+      const d = c.pos.distanceTo(p.pos) - c.radius - p.radius;
+      if (d < bd) { bd = d; best = c; }
+    }
+    return best;
   }
 
   start(player, saved) {
@@ -193,9 +211,16 @@ export class Houses {
     if (c.house && c.house !== 'morg') { this.change(c.house, -30, 'kill'); return; }
     // помогла клетке Дома: убила хищника, который за ней гнался
     const v = c.chasing;
-    if (v && v.alive && (v.house || v.founder) && v.pos.distanceTo(c.pos) < 9) {
+    if (v && v.alive && (v.house || v.founder) && v.pos.distanceTo(c.pos) < 14) {
       const key = v.house || v.key;
       if (key !== 'morg') { this.change(key, 20, 'help'); this.hooks.helped?.(key); }
+      return;
+    }
+    // Гарры уважают силу: убитый хищник у них на глазах
+    if (c.def.behavior === 'hunter' && !c.kin) {
+      for (const m of this.eco.creatures) {
+        if (m.alive && (m.house === 'garr' || (m.founder && m.key === 'garr')) && m.pos.distanceTo(c.pos) < 22) { this.change('garr', 6, 'strength'); break; }
+      }
     }
   }
 }

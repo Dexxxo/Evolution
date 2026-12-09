@@ -113,7 +113,7 @@ export class Episode3 {
         this.st.raids++;
         this.st.raidT = this.rng.float(190, 250);
         this.hud.toast('«' + this.lines.voice.raidEnd + '»', 3.5, true);
-        if (!this.st.said.alone) { this.st.said.alone = true; setTimeout(() => this.hud.toast('«' + this.lines.voice.alone + '»', 5.5, true), 5000); setTimeout(() => this.hud.showHint('Союзниками станут Дома, у которых перед родом Долг. Смотри «Дома Колыбели» в паузе', 7), 11000); }
+        if (!this.st.said.alone) { this.st.said.alone = true; setTimeout(() => this.hud.toast('«' + this.lines.voice.alone + '»', 5.5, true), 5000); setTimeout(() => this.hud.showHint('Союзниками станут Дома, у которых перед родом Долг (15+). Подплыви к мирной клетке Дома и нажми «Поделиться едой», спасай их клетки от хищников. Подробно — в паузе, «Дома Колыбели»', 9), 11000); }
       }
     }
     dev.update(dt);

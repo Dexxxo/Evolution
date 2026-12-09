@@ -9,7 +9,7 @@ export class Input {
     this.move = new THREE.Vector2();   // направление движения в мире (x, z), длина 0..1
     this.mouseDown = false;
     this.mouseNdc = new THREE.Vector2();
-    this.actions = { dash: false, divide: false, sucker: false, pause: false, attack: false };
+    this.actions = { dash: false, divide: false, sucker: false, pause: false, attack: false, gift: false };
     this.attackHeld = false;
     this.touch = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1 || matchMedia('(pointer: coarse)').matches;
     this.usedTouch = false;
@@ -28,6 +28,7 @@ export class Input {
       if (e.code === 'KeyQ') this.actions.dash = true;
       if (e.code === 'KeyW') this.actions.sucker = true;
       if (e.code === 'KeyE') this.actions.divide = true;
+      if (e.code === 'KeyG') this.actions.gift = true;
       if (e.code === 'Escape') this.actions.pause = true;
       if (e.code.startsWith('Arrow')) this.target = null;
       this.emit('key', e.code);

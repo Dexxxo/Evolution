@@ -490,7 +490,8 @@ export class SeaHouses {
 
   targets() {
     const p = this.g.p, out = [];
-    for (const m of this.members) if (m.alive && !(m.key === 'tzarra' && this.g.cine)) out.push({ o: m, bias: m.chase ? 2.5 : 0.5 });
+    // мирных рыб Домов автоприцел не выбирает: укус по ним — обида, только намеренно
+    for (const m of this.members) if (m.alive && !(m.key === 'tzarra' && this.g.cine) && (m.chase || this.hostile(m))) out.push({ o: m, bias: m.chase ? 2.5 : 0.5 });
     for (const n of this.nests) if (n.alive && n.pos.distanceTo(p.pos) < 7) out.push({ o: n, bias: -1 });
     return out;
   }

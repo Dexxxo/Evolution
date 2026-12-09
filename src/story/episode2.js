@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Houses, HOUSE_TITLE } from '../world/houses.js';
+import { relWord, Houses, HOUSE_TITLE } from '../world/houses.js';
 import { FrostShell } from '../world/frost.js';
 import { Creature } from '../creatures/creature.js';
 import { WORLD } from '../world/cradle.js';
@@ -16,6 +16,19 @@ export class Episode2 {
     this.active = false;
     this.houses = new Houses(this.eco, this.rng, this.effects, {
       relChanged: (key, from, to) => this.hud.toast(`«${this.lines.rel[to > from ? 'up' : 'down'][key]}»`, 3.2, true),
+      // каждое изменение видно: на сколько и к чему ведёт
+      relDelta: (key, from, to, why) => {
+        if (from === to) return;
+        const el = document.getElementById('relPop');
+        if (!el) return;
+        const need = to < 15 ? ` · до Долга ${15 - to}` : to < 50 ? ' · придут на помощь' : ' · союз';
+        el.innerHTML = '';
+        const b = document.createElement('b'); b.textContent = (to > from ? '+' : '') + (to - from); b.className = to > from ? 'up' : 'down';
+        const s = document.createElement('span'); s.textContent = ` ${HOUSE_TITLE[key]}: ${relWord(to)} (${to})${need}`;
+        el.append(b, s);
+        el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+        clearTimeout(this.relPopT); this.relPopT = setTimeout(() => el.classList.remove('on'), 3600);
+      },
       helped: (key) => this.hud.showHint(this.lines.rel.helped.replace('{house}', PAL_NAME[key]), 3.5),
       succession: (key, name, gen) => { this.hud.showHint(`${HOUSE_TITLE[key]}: новый глава — ${name} (${gen}-й)`, 4); this.succeeded = true; },
       morgTouch: (t, m) => this.morgTouch(t, m),

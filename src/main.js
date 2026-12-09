@@ -930,17 +930,58 @@ async function boot() {
     listEl.innerHTML = '';
     if (sea.active) { showSeaHouses(listEl); return; }
     $('housesTitle').textContent = 'Дома Колыбели';
-    $('housesNote').textContent = 'Обиды и долги передаются дочерям. Со временем они понемногу стираются.';
+    $('housesNote').textContent = 'Союзниками в бою станут Дома, у которых перед родом Долг (15 и выше). Как его заслужить: подплыви к мирной клетке Дома и нажми «Поделиться едой»; спаси их клетку от хищника (+20); Гарры уважают убитых у них на глазах хищников. Укус по клетке Дома — обида. Обиды и долги передаются дочерям.';
     const R = ep2.houses.rels(player);
     for (const k of HOUSE_KEYS) {
       const st = ep2.houses.state[k] || { gen: 1, name: HOUSE_NAMES[k][0] };
       const d = document.createElement('div'); d.className = 'book-entry house-' + k;
       const h = document.createElement('h3'); h.textContent = `${HOUSE_TITLE[k]} — ${relWord(R[k] || 0)}`; d.appendChild(h);
-      const q = document.createElement('p'); q.textContent = `Глава: ${st.name}, ${st.gen}-й в Доме. Отношение к твоему роду: ${R[k] > 0 ? '+' : ''}${R[k] || 0}`; d.appendChild(q);
+      const v = R[k] || 0;
+      const q = document.createElement('p'); q.textContent = `Глава: ${st.name}, ${st.gen}-й в Доме. Отношение к твоему роду: ${v > 0 ? '+' : ''}${v}${v < 15 ? ` — до Долга ещё ${15 - v}` : ' — придут на бой с Пожирателем'}.`; d.appendChild(q);
       listEl.appendChild(d);
     }
     $('housesPanel').classList.remove('hidden');
   });
+  // ---------- подарок еды Дому ----------
+  const giftCd = {};
+  let giftC = null, giftScan = 0;
+  function updateGift(dt, frozen) {
+    const btn = $('btnGift');
+    giftScan -= dt;
+    if (giftScan <= 0) {
+      giftScan = 0.25;
+      giftC = ep2.active && !frozen && !player.dead && player.lineage.era !== 2 ? ep2.houses.giftTarget(player) : null;
+      btn.classList.toggle('hidden', !giftC);
+      if (giftC) {
+        const key = giftC.house || giftC.key;
+        const left = Math.ceil(Math.max(0, (giftCd[key] || 0) - performance.now() / 1000));
+        btn.querySelector('span').textContent = left > 0 ? `${HOUSE_TITLE[key]}: ещё ${left} с` : `Поделиться едой · ${HOUSE_TITLE[key]}`;
+        btn.classList.toggle('cd', left > 0);
+      }
+    }
+    if (input.consume('gift')) doGift();
+  }
+  function doGift() {
+    if (!giftC || !giftC.alive) return;
+    const key = giftC.house || giftC.key, now = performance.now() / 1000;
+    if ((giftCd[key] || 0) > now) { hud.showHint('Этот Дом ещё помнит прошлый подарок. Подожди немного', 2.5); return; }
+    if (player.satiety < 35) { hud.showHint('Мало сытости: поешь, чтобы было чем делиться', 3); return; }
+    player.satiety -= 25;
+    giftCd[key] = now + 40;
+    effects.burst(giftC.pos, '#ff9ab8', 18, 2.2, 0.35);
+    effects.ring(player.pos, '#ff9ab8', 24, 3, 0.4);
+    audio.tone?.(660, 0.3, 'sine', 0.04, 1.4);
+    ep2.houses.gift(key);
+    if (!S.saidGift) { S.saidGift = true; hud.showHint('Каждый Дом ценит своё: Арданы — подарки, Гарры — силу (убей хищника у них на глазах), все — спасённых родичей. Укусишь — обидятся', 7); }
+    giftScan = 0;
+  }
+  $('btnGift').addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); input.actions.gift = true; });
+
+  // после сворачивания браузер выходит из полноэкранного режима — возвращаем при первом касании
+  addEventListener('pointerdown', () => {
+    if (input.touch && !document.fullscreenElement && !$('hud').classList.contains('hidden')) goLandscape();
+  }, { capture: true });
+
   // «Ранее…» — короткая хроника прошлой жизни в начале новой
   function showRecap(list, dark) {
     return new Promise((res) => {
@@ -1285,6 +1326,8 @@ async function boot() {
           input.target = null;
         }
       }
+      // поделиться едой с мирной клеткой Дома — так растут отношения
+      updateGift(dt, frozen);
       let dashReq = input.consume('dash');
       if (input.consume('divide') && !frozen) divide();
       // вспыльчивая сама бросается на врагов
