@@ -64,7 +64,7 @@ export class Shadows {
     if (!p.dead && !g.cine) {
       const zn = seaZoneAt(p.pos.x, p.pos.z);
       const deep = L.deepvoice && (zn === 'abyss' || zn === 'bones');
-      const want = p.size < 3 || sh.hunger > 0.75 || sh.angry > 0;
+      const want = p.size < 3 || sh.hunger > 0.75 || sh.angry > 0 || g.night; // ночью Тени смелеют
       if (!SAFE.has(zn) && !deep && want) consider('player', null, sh.pos.distanceTo(g.preyPos()) / Math.max(0.15, L.hidden) * 0.85);
     }
     if (sh.hunger > 0.5) {

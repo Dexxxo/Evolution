@@ -29,6 +29,7 @@ import { FishBody } from './sea/fishBody.js';
 import { DEV_R } from './creatures/devourer.js';
 import { HOUSE_KEYS, HOUSE_TITLE, HOUSE_NAMES, relWord } from './world/houses.js';
 import { Quests } from './story/quests.js';
+import { CradleEvents } from './story/cradleEvents.js';
 import { Cutscenes } from './story/cutscenes.js';
 import { Cine } from './ui/cine.js';
 
@@ -257,7 +258,7 @@ async function boot() {
     const st2 = player.lineage.ep2, st3 = player.lineage.ep3;
     if (ep2.active && !player.lineage.scale && ep2.scale && (st2?.said?.tzScale || st2?.said?.scale)) marks.push({ type: 'star', x: -42, z: -126, c: '#ffd27a' });
     if (ep2.active && st2?.called && !st2.done) marks.push({ type: 'goal', x: 0, z: -118, c: '#ffd27a' });
-    if (ep2.active) marks.push(...questsI.marks());
+    if (ep2.active) marks.push(...questsI.marks(), ...eventsI.marks());
     if (ep3.active && !st3?.done) {
       if (ep3.dev?.body.object.visible) {
         const dv = ep3.dev;
@@ -971,6 +972,8 @@ async function boot() {
     blocked: () => S.mode !== 'play' || !ep2.active,
   }, questsData.cradle);
   ep3.questLine = () => questsI.line();
+  const eventsI = new CradleEvents({ scene, cradle, food, eco: ecosystem, hud, audio, effects, rng, quests: questsI, player: () => player,
+    blocked: () => S.mode !== 'play' || !ep2.active || player.dead || !!ep3.raid || !!ep3.fight || !!player.lineage.ep3?.called });
 
   // цель на экране в эпизодах 1–2 (в эпизоде 3 её показывает сам эпизод)
   let goalT = 0;
@@ -1386,7 +1389,7 @@ async function boot() {
       }
       // поделиться едой с мирной клеткой Дома — так растут отношения
       updateGift(dt, frozen);
-      if (ep2.active) questsI.update(dt);
+      if (ep2.active) { questsI.update(dt); eventsI.update(dt); }
       cradleGoal(dt);
       let dashReq = input.consume('dash');
       if (input.consume('divide') && !frozen) divide();
@@ -1463,7 +1466,7 @@ async function boot() {
     render();
   }
   requestAnimationFrame(frame);
-  window.__evo = { player, camera, cradle, food, renderer, S, scene, ecosystem, director, saveGame, snapshot, shadow, cutscenes, playEnding, playEnding2, vision, ep3, sea, seaStory, hud, audio, input, sim, lineageBook, log: () => log, ep2, startEp2: () => { S.episodeDone = true; ep2.begin(player); $('btnHouses').classList.remove('hidden'); }, startEp3: () => { if (!ep2.active) { S.episodeDone = true; ep2.begin(player); } player.lineage.ep2.done = true; ep3.begin(player); }, playEnding3 };
+  window.__evo = { questsI, eventsI, player, camera, cradle, food, renderer, S, scene, ecosystem, director, saveGame, snapshot, shadow, cutscenes, playEnding, playEnding2, vision, ep3, sea, seaStory, hud, audio, input, sim, lineageBook, log: () => log, ep2, startEp2: () => { S.episodeDone = true; ep2.begin(player); $('btnHouses').classList.remove('hidden'); }, startEp3: () => { if (!ep2.active) { S.episodeDone = true; ep2.begin(player); } player.lineage.ep2.done = true; ep3.begin(player); }, playEnding3 };
 }
 
 boot().catch((e) => {

@@ -441,6 +441,7 @@ export class Brood {
     for (const pk of g.life.packs) {
       if (pk.mode !== 'raid' || !pk.raid) continue;
       const c = pk.raid;
+      if (c.fake) { this.nestRaid(pk, c, dt); continue; } // нерест: свора грабит кладку Дома
       const dC = p.pos.distanceTo(c.pos);
       if (!g.threat || dC < g.threat.dist) g.threat = { x: c.pos.x, z: c.pos.z, dist: dC, level: 0.5 };
       if (c.hatched) continue; // мальков своры хватают сами (packBites)
@@ -459,6 +460,23 @@ export class Brood {
   }
 
   // наследники для Чертога: выжившие мальки и невылупившаяся икра
+  // свора у кладки Дома (событие «Нерест»)
+  nestRaid(pk, c, dt) {
+    const g = this.g;
+    const n = g.houses.nests.find((x) => x.key === c.key);
+    if (!n || !n.alive) { pk.raid = null; pk.mode = 'roam'; return; }
+    if (!pk.members.some((m) => m.alive && Math.hypot(m.pos.x - n.pos.x, m.pos.z - n.pos.z) < 4)) return;
+    c.eatT = (c.eatT ?? 3) - dt;
+    if (c.eatT > 0) return;
+    c.eatT = 3;
+    n.count = Math.max(0, n.count - 2);
+    g.effects.burst(n.pos.clone().setY(n.pos.y + 0.4), '#ffb27a', 8, 1.5, 0.3);
+    if (n.count <= 0) {
+      n.alive = false; n.eggs.g.visible = false; pk.raid = null; pk.mode = 'roam';
+      if (g.p.pos.distanceTo(n.pos) < 70) g.hud.toast(`Свора разорила кладку Дома ${g.houses.lines.title[n.key]}`, 2.6);
+    }
+  }
+
   survivors() {
     const out = [];
     for (const c of this.clutches) {

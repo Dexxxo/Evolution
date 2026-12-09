@@ -479,6 +479,13 @@ export class SeaWorld {
     // туман по зоне и глубине
     const zone = seaZoneAt(focus.x, focus.z);
     const target = new THREE.Color(FOG[zone] || FOG.open);
+    // события моря: муть и ночь (плавно)
+    this.murkK = (this.murkK || 0) + ((this.murk || 0) - (this.murkK || 0)) * Math.min(1, dt * 0.5);
+    this.nightK = (this.nightK || 0) + ((this.night || 0) - (this.nightK || 0)) * Math.min(1, dt * 0.3);
+    if (this.murkK > 0.01) target.lerp(new THREE.Color('#3e4a34'), this.murkK * 0.55);
+    if (this.nightK > 0.01) target.lerp(new THREE.Color('#020812'), this.nightK * 0.75);
+    this.hemi.intensity = 1.2 * (1 - 0.6 * this.nightK);
+    this.sun.intensity = 1.7 * (1 - 0.75 * this.nightK);
     const depth = Math.max(0, -focus.y - 10) / 30;
     target.lerp(new THREE.Color('#06142a'), Math.min(0.8, depth));
     this.fogColor.lerp(target, Math.min(1, dt * 0.8));
@@ -486,7 +493,7 @@ export class SeaWorld {
     this.domeU.uHorizon.value.copy(this.fogColor);
     this.dome.position.copy(focus);
     const dens = zone === 'abyss' ? 0.02 : zone === 'kelp' ? 0.013 : 0.0085;
-    this.scene.fog.density += (dens - this.scene.fog.density) * Math.min(1, dt);
+    this.scene.fog.density += (dens * (1 + this.murkK * 2.4) - this.scene.fog.density) * Math.min(1, dt);
     this.zone = zone;
   }
 

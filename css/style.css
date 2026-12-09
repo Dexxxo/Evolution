@@ -526,3 +526,8 @@ html, body, .bar i, .tbar s, .meet, .fxn { forced-color-adjust: none; -webkit-pr
 .goal span { white-space: pre-line; font-size: 12px; line-height: 1.35; }
 #goal { max-width: min(44vw, 370px); }
 @media (max-height: 520px) { .goal span { font-size: 11.5px; line-height: 1.3; } .goal { padding: 5px 11px 6px; } }
+
+/* ночь и муть в море: затемнение поверх мира, под интерфейсом */
+.sea-shade { position: absolute; inset: 0; pointer-events: none; opacity: 0; z-index: 0;
+  background: radial-gradient(ellipse at center, rgba(2,8,22,0.55) 25%, rgba(1,4,14,0.92) 100%); }
+.sea-shade.murk { background: radial-gradient(ellipse at center, rgba(70,84,52,0.25) 20%, rgba(52,62,38,0.85) 100%); }

@@ -15,6 +15,7 @@ import { Clarity } from './clarity.js';
 import { SeaPhysics } from './physics.js';
 import { SeaFx } from './fx.js';
 import { Quests } from '../story/quests.js';
+import { SeaEvents } from './events.js';
 import { SEA_HOUSE_COLOR } from './seaHouses.js';
 
 // размер Домов в море (их эволюция идёт своим темпом)
@@ -74,6 +75,7 @@ export class SeaGame {
       this.physics = new SeaPhysics(this);
       this.fx = new SeaFx(this);
       this.quests = this.makeQuests();
+      this.events = new SeaEvents(this);
     }
     this.predators.build();
     this.brood.reset(heir);
@@ -93,6 +95,7 @@ export class SeaGame {
     (this.ab ||= new Abilities(this)).reset();
     this.clarity.reset();
     this.quests.reset();
+    this.events.reset();
     // кнопка Q: значок и название умения формы
     const btn = document.getElementById('btnDash'), A = ABILITY[this.form] || ABILITY.hunter;
     if (btn) { btn.querySelector('svg').innerHTML = A.icon; btn.setAttribute('aria-label', A.name); }
@@ -324,6 +327,10 @@ export class SeaGame {
     this.houses.update(dt);
     this.clarity.update(dt);
     this.quests.update(dt);
+    this.events.update(dt);
+    const nk = (W.nightK || 0).toFixed(2), mk = (W.murkK || 0).toFixed(2);
+    if (nk !== this.shadeN) { this.shadeN = nk; document.getElementById('nightShade').style.opacity = nk; }
+    if (mk !== this.shadeM) { this.shadeM = mk; document.getElementById('murkShade').style.opacity = mk; }
     this.fauna.update(dt);
     if (actions.divide) this.brood.lay();
     this.brood.update(dt);
@@ -410,7 +417,7 @@ export class SeaGame {
     if (ready && !this.ambushReady) { this.effects.burst(p.pos, '#6a7a5a', 10, 1, 0.4); if (!this.saidAmbush) { this.saidAmbush = true; this.hud.toast('Засада: тебя почти не видно', 2.2); } }
     this.ambushReady = ready;
     const zn = this.world.zone;
-    L.hidden = L.hiddenBase * (ready ? 0.25 : 1) * (L.darkskin && (zn === 'kelp' || zn === 'bones' || zn === 'abyss') ? 0.45 : 1);
+    L.hidden = L.hiddenBase * (this.evHidden || 1) * (ready ? 0.25 : 1) * (L.darkskin && (zn === 'kelp' || zn === 'bones' || zn === 'abyss') ? 0.45 : 1);
     // приманка: мелкая рыба сама плывёт в пасть
     if (L.lure && !p.dead && !this.cine) {
       this.lureT = (this.lureT ?? 5) - dt;
