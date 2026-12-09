@@ -540,3 +540,12 @@ html, body, .bar i, .tbar s, .meet, .fxn { forced-color-adjust: none; -webkit-pr
 .boss-bar i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #8a2a22, #ff5a3a); transition: width .2s; }
 .boss-bar.weak span { box-shadow: 0 0 0 2px #ffe46a, 0 0 12px #ffe46a; }
 @media (max-height: 520px) { .boss-bar { bottom: calc(80px + var(--safe-b, 0px)); } }
+
+/* шкала отношений Дома */
+.rel-meter { margin: 4px 0 6px; }
+.rm-track { position: relative; height: 8px; border-radius: 5px; background: linear-gradient(90deg, #8a1a14 0%, #c8463a 25%, #5a5650 42%, #5a5650 58%, #3aa860 75%, #8affb0 100%); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.15); }
+.rm-track s { position: absolute; top: -2px; bottom: -2px; width: 1px; background: rgba(255,255,255,0.45); }
+.rm-mark { position: absolute; top: 50%; width: 14px; height: 14px; border-radius: 50%; transform: translate(-50%, -50%); border: 2px solid #0a1a20; box-shadow: 0 0 8px rgba(0,0,0,0.6); }
+.rm-labels { position: relative; height: 14px; font-size: 10px; color: var(--ink-dim); margin-top: 2px; }
+.rm-labels span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.rm-text { margin: 3px 0 0 !important; font-size: 13px; color: #ffe9b8; }

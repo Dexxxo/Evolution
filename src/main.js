@@ -964,7 +964,8 @@ async function boot() {
       const d = document.createElement('div'); d.className = 'book-entry house-' + k;
       const h = document.createElement('h3'); h.textContent = `${HOUSE_TITLE[k]} — ${relWord(R[k] || 0)}`; d.appendChild(h);
       const v = R[k] || 0;
-      const q = document.createElement('p'); q.textContent = `Глава: ${st.name}, ${st.gen}-й в Доме. Отношение к твоему роду: ${v > 0 ? '+' : ''}${v}${v < 15 ? ` — до Долга ещё ${15 - v}` : ' — придут на бой с Пожирателем'}.`; d.appendChild(q);
+      d.appendChild(relMeter(v));
+      const q = document.createElement('p'); q.textContent = `Глава: ${st.name}, ${st.gen}-й в Доме.${v >= 15 && k !== 'morg' ? ' Придут на бой с Пожирателем.' : ''}`; d.appendChild(q);
       listEl.appendChild(d);
     }
     $('housesPanel').classList.remove('hidden');
@@ -1145,6 +1146,23 @@ async function boot() {
   $('btnBestiaryClose').addEventListener('click', () => { audio.click(); $('bestiaryPanel').classList.add('hidden'); });
 
   // Дома моря: каждый идёт своим путём и в своём темпе
+  // шкала отношений Дома: от кровной обиды до союза, число и сколько до следующей ступени
+  function relMeter(v) {
+    const box = document.createElement('div'); box.className = 'rel-meter';
+    const tr = document.createElement('div'); tr.className = 'rm-track';
+    for (const t of [-50, -15, 15, 50]) { const s = document.createElement('s'); s.style.left = ((t + 100) / 2) + '%'; tr.appendChild(s); }
+    const m = document.createElement('i'); m.className = 'rm-mark'; m.style.left = ((Math.max(-100, Math.min(100, v)) + 100) / 2) + '%';
+    m.style.background = v <= -15 ? '#ff6a5a' : v >= 15 ? '#7dff9a' : '#e8e4dc';
+    tr.appendChild(m);
+    const lab = document.createElement('div'); lab.className = 'rm-labels';
+    lab.innerHTML = [['кровная обида', 12], ['обида', 34], ['равнодушие', 50], ['долг', 66], ['союз', 88]].map(([t, x]) => `<span style="left:${x}%">${t}</span>`).join('');
+    const txt = document.createElement('p'); txt.className = 'rm-text';
+    const next = v <= -50 ? `до простой обиды ещё ${-49 - v}` : v <= -15 ? `до равнодушия ещё ${-14 - v}` : v < 15 ? `до Долга ещё ${15 - v} — тогда придут на помощь` : v < 50 ? `в долгу перед тобой · до союза ещё ${50 - v}` : 'союз — самые верные';
+    txt.textContent = `${v > 0 ? '+' : ''}${v} · ${relWord(v)} · ${next}`;
+    box.append(tr, lab, txt);
+    return box;
+  }
+
   function showSeaHouses(listEl) {
     $('housesTitle').textContent = 'Дома моря';
     $('housesNote').textContent = 'Дома эволюционируют сами, по своему характеру. Обиды, долги и кровь передаются по роду.';
@@ -1154,8 +1172,9 @@ async function boot() {
       const I = sea.houses.info(k, mutName);
       const d = document.createElement('div'); d.className = 'book-entry house-' + k;
       const h = document.createElement('h3');
-      h.textContent = `${I.title} — ${I.feud ? 'кровная обида' : I.debt ? 'в долгу перед тобой' : relWord(I.rel)}`;
+      h.textContent = `${I.title} — ${I.feud ? 'кровная обида' : relWord(I.rel)}${I.debt ? ' · спасли их рыбу' : ''}`;
       d.appendChild(h);
+      d.appendChild(relMeter(I.rel));
       const add = (t) => { const q = document.createElement('p'); q.textContent = t; d.appendChild(q); };
       add(`Глава: ${I.head}. Поколение ${I.gen}, ступень ${I.tier} из 3${I.path.length ? ': ' + I.path.join(', ') : ''}.${I.next ? ' Дальше: ' + I.next + '.' : ' Путь в море пройден.'}`);
       add(I.about + '.');
