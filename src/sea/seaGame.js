@@ -111,6 +111,24 @@ export class SeaGame {
 
   get shadows() { return this.predators ? this.predators.list : []; }
 
+  // ---------- сохранение текущей жизни в море ----------
+  serializeLife() {
+    const p = this.p, r = (v) => +(+v).toFixed(2);
+    return {
+      gen: this.lineage.generation, size: p.size, growth: r(p.growth), dna: r(p.dna), satiety: r(p.satiety), shell: r(p.shell), shellMax: p.shellMax,
+      reserve: r(p.reserve), age: r(p.age), x: r(p.pos.x), z: r(p.pos.z), heading: r(p.heading), clutches: this.brood.serialize(),
+    };
+  }
+  restoreLife(d) {
+    if (!d || d.gen !== this.lineage.generation) return;
+    const p = this.p;
+    Object.assign(p, { size: d.size, growth: d.growth, dna: d.dna, satiety: d.satiety, shellMax: d.shellMax || p.shellMax, reserve: d.reserve, age: d.age, heading: d.heading });
+    p.shell = Math.min(p.shellMax, d.shell);
+    p.pos.set(d.x, this.world.heightAt(d.x, d.z) + 3, d.z);
+    this.brood.restore(d.clutches);
+    this.camera.snap(p.pos);
+  }
+
   // размер существа (1–10): решает, кто кого может ранить
   sizeOf(kind, o) {
     if (o && o.size) return o.size;

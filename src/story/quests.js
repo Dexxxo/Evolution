@@ -136,7 +136,7 @@ export class Quests {
     if (d.type === 'collect') s += q.n >= d.n ? ' — вернись' : ` ${q.n}/${d.n}`;
     if (d.type === 'fetch') s += q.have ? ' — отнеси' : ' — место на карте';
     if (d.type === 'deliver') s += ' — место на карте';
-    return `♦ ${this.A.title(q.key)}: ${s}`;
+    return `♦ ${(this.A.short || this.A.title)(q.key)}: ${s}`;
   }
 
   marks() {

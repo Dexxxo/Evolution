@@ -310,7 +310,7 @@ export class Episode3 {
     const allies = Object.keys(ALLY_N).map((k) => ((R[k] || 0) >= 15 ? `${NAME[k]} ✓` : `${NAME[k]} ${R[k] || 0}`)).join(', ');
     const lines = st.called
       ? ['Плыви в Разлом на север — бой с Пожирателем', `Придут: ${allies}`]
-      : [`${p.size === 3 ? '✓' : '○'} Взрослая ${p.size}/3 · ${st.raids >= 1 ? '✓' : '○'} Переживи набег у Источника`, `Союзники (нужно 15): ${allies}`];
+      : [`${p.size === 3 ? '✓' : '○'} Взрослая ${p.size}/3 · ${st.raids >= 1 ? '✓' : '○'} Переживи набег`, `Союзники (нужно 15): ${allies}`];
     const ql = this.questLine?.();
     if (ql) lines.push(ql);
     const txt = lines.join('\n');

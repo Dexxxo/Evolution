@@ -524,7 +524,7 @@ html, body, .bar i, .tbar s, .meet, .fxn { forced-color-adjust: none; -webkit-pr
 .rel-pop b.up { color: #8affb0; } .rel-pop b.down { color: #ff7a6a; }
 
 .goal span { white-space: pre-line; font-size: 12px; line-height: 1.35; }
-#goal { max-width: min(44vw, 370px); }
+#goal { max-width: min(48vw, 400px); }
 @media (max-height: 520px) { .goal span { font-size: 11.5px; line-height: 1.3; } .goal { padding: 5px 11px 6px; } }
 
 /* ночь и муть в море: затемнение поверх мира, под интерфейсом */
@@ -549,3 +549,4 @@ html, body, .bar i, .tbar s, .meet, .fxn { forced-color-adjust: none; -webkit-pr
 .rm-labels { position: relative; height: 14px; font-size: 10px; color: var(--ink-dim); margin-top: 2px; }
 .rm-labels span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .rm-text { margin: 3px 0 0 !important; font-size: 13px; color: #ffe9b8; }
+@media (max-height: 520px) { .goal { top: calc(150px + var(--safe-t, 0px)); } }

@@ -126,11 +126,10 @@ export class Brood {
   }
 
   // кладка в точке: обычная (кнопка «Икра») или в теле жертвы (Яйцеклад угря)
-  layAt(at, inVictim) {
+  layAt(at, inVictim, quiet) {
     const g = this.g, p = g.p, L = this.lines;
-    if (this.clutches.length >= 3) this.removeClutch(this.clutches[0]);
-    g.stats.clutches++;
-    g.news(inVictim ? 'Отложила икру в тело жертвы' : 'Отложила икру');
+    if (this.clutches.length >= 3 && !quiet) this.removeClutch(this.clutches[0]);
+    if (!quiet) { g.stats.clutches++; g.news(inVictim ? 'Отложила икру в тело жертвы' : 'Отложила икру'); }
     const n = 3 + Math.floor(g.rng.float(0, 2.99)) + (p.size >= 3 ? 1 : 0) + (g.L.extraFry || 0);
     const pos = new THREE.Vector3(at.x, g.world.heightAt(at.x, at.z), at.z);
     const eggs = buildEggs(g.rng, 26);
@@ -140,11 +139,40 @@ export class Brood {
     g.world.scene.add(root);
     const c = { pos, root, eggs, count: n, traits: Array.from({ length: n }, () => rollTrait(g.rng)), n0: n, t: 55, T: 55, fry: [], hatched: false, eatT: 2.5, id: Math.random() };
     this.clutches.push(c);
+    if (quiet) return;
     g.effects.burst(pos.clone().setY(pos.y + 0.5), '#ffc890', 24, 2.5, 0.5);
     g.effects.ring(pos.clone().setY(pos.y + 0.2), '#ffd8a0', 30, 3, 0.6);
     g.audio.grow?.();
     g.hud.showHint(inVictim ? 'Яйцеклад: икра отложена в тело жертвы' : L.laid, 6);
     this.raidCd = Math.max(this.raidCd, 30);
+  }
+
+  // ---------- сохранение: кладки и мальки переживают перезаход ----------
+  serialize() {
+    const r = (v) => +v.toFixed(2);
+    return this.clutches.map((c) => ({
+      x: r(c.pos.x), z: r(c.pos.z), t: r(c.t), n: c.count, tr: c.traits.map((t) => t?.id || null), h: c.hatched,
+      fry: c.hatched ? c.fry.filter((m) => m.alive).map((m) => ({ x: r(m.pos.x), z: r(m.pos.z), s: m.stage, f: r(m.food), hp: r(m.hp), tr: m.trait?.id || null, i: m.i })) : [],
+    }));
+  }
+  restore(list) {
+    const g = this.g;
+    for (const d of list || []) {
+      this.layAt({ x: d.x, z: d.z }, false, true);
+      const c = this.clutches[this.clutches.length - 1];
+      c.t = d.t; c.count = d.n; c.traits = d.tr.map((id) => traitById(id));
+      if (!d.h) continue;
+      // вылупившиеся: восстанавливаем каждого малька с его стадией и едой
+      c.count = d.fry.length; c.traits = d.fry.map((m) => traitById(m.tr));
+      this.hatch(c, true);
+      c.fry.forEach((m, k) => {
+        const s = d.fry[k];
+        m.pos.set(s.x, g.world.heightAt(s.x, s.z) + 1.2, s.z); m.wander.copy(m.pos);
+        m.stage = s.s; m.food = s.f; m.hp = s.hp; m.i = s.i ?? k;
+        m.f.setScale(STAGES[m.stage].scale);
+      });
+      if (!c.fry.length) this.removeClutch(c);
+    }
   }
 
   removeClutch(c) {
@@ -153,7 +181,7 @@ export class Brood {
     for (const pk of this.g.life.packs) if (pk.raid === c) { pk.raid = null; pk.mode = 'roam'; }
   }
 
-  hatch(c) {
+  hatch(c, quiet) {
     const g = this.g, L = g.lineage;
     c.hatched = true;
     c.eggs.g.visible = false;
@@ -169,6 +197,7 @@ export class Brood {
         stage: 0, food: 0, hunger: g.rng.float(0.2, 0.5), hp: STAGES[0].hp, tgt: null, tgtT: 0, biteCd: 0, mode: 'home', hurt: 0 });
     }
     this.buildFeed(c);
+    if (quiet) return;
     if (g.p.pos.distanceTo(c.pos) < 40) g.hud.toast(this.lines.hatched, 2.2);
     if (!g.lineage.era2.saidFry) {
       g.lineage.era2.saidFry = true;

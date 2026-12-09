@@ -648,6 +648,7 @@ async function boot() {
     audio.seaMode(true);
     sea.houseNames = Object.fromEntries(HOUSE_KEYS.map((k) => [k, ep2.houses.state[k]?.name || HOUSE_NAMES[k][0]]));
     sea.start(L, L.seaKey);
+    if (L.era2?.life) sea.restoreLife(L.era2.life);
     S.mode = 'fadeIn'; S.fadeT = 0;
     hud.show(true);
     $('btnHouses').classList.remove('hidden');
@@ -839,6 +840,7 @@ async function boot() {
       sea.stats.clutches ? `Кладок: ${sea.stats.clutches}. Выжило мальков: ${fryN}.` : 'Икры она не оставила.',
       '@' + (picked ? `Теперь ты — ${stageName}${picked.trait ? ', ' + picked.trait.name.toLowerCase() : ''}.${left > 0 ? ' Рядом твои братья и сёстры — береги их.' : ''}` : 'Теперь ты — дальняя родственница с отмели.'),
     ];
+    delete e.life; // новая жизнь — прежнее тело больше не восстанавливаем
     sea.start(L, L.seaKey, picked ? picked.pos : null, picked);
     await showRecap(e.recap, true);
     S.mode = 'play';
@@ -993,6 +995,7 @@ async function boot() {
     reward: (dna) => player.feed({ satiety: 0, dna, growth: dna * 0.5 }),
     feedOut: (n) => { if (player.satiety < n + 5) return false; player.satiety -= n; return true; },
     title: (key) => HOUSE_TITLE[key], color: (key) => Q_COLOR[key],
+    short: (key) => ({ garr: 'Гарры', silve: 'Сильвэ', ardan: 'Арданы', tzarra: 'Тзарра', morg: 'Морг' })[key],
     blocked: () => S.mode !== 'play' || !ep2.active,
   }, questsData.cradle);
   ep3.questLine = () => questsI.line();
@@ -1281,6 +1284,8 @@ async function boot() {
   function saveGame() {
     if (S.quick) return; // быстрая проверка не трогает настоящее сохранение
     if (S.mode !== 'play' || player.dead || S.dying > 0 || S.lifeEnded) return;
+    // в море: текущая рыба, её кладки и мальки
+    if (sea.active && sea.p && !sea.p.dead && !S.seaDying) player.lineage.era2.life = sea.serializeLife();
     store.set(SAVE_KEY, snapshot());
   }
   function restore(d) {
