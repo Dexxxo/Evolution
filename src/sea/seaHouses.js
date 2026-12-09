@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { SEA, seaZoneAt } from './seaWorld.js';
 import { FishBody } from './fishBody.js';
 import { buildEggs } from './brood.js';
+import { HouseNests } from './houseNests.js';
+import { PERSONA } from '../story/politics.js';
 
 // Эпоха II: Дома в море — пять родов, которые живут и эволюционируют сами, по своему характеру
 // и в своём темпе, а не подстраиваются под игрока. У каждого Дома свои часы поколений и свой путь:
@@ -11,7 +13,7 @@ import { buildEggs } from './brood.js';
 // территории. Каждая реплика говорится один раз и про конкретный случай.
 
 const LOOK = {
-  garr:   { form: 'hunter', colors: { top: '#7a1a14', belly: '#f0b8a8', stripe: '#2a0604', fin: '#ff6a4a' }, n: 2, scale: 1.0, hp: 30, speed: 7 },
+  garr:   { form: 'hunter', colors: { top: '#7a1a14', belly: '#f0b8a8', stripe: '#2a0604', fin: '#ff6a4a' }, n: 2, scale: 1.12, hp: 48, speed: 7.6 },
   silve:  { form: 'light',  colors: { top: '#dfe8f6', belly: '#ffffff', stripe: '#a8c4ff', fin: '#f2f6ff' }, n: 2, scale: 0.95, hp: 22, speed: 6.5 },
   ardan:  { form: 'flock',  colors: { top: '#1f5aa8', belly: '#d8ecff', stripe: '#0c2a58', fin: '#5ab4ff' }, n: 3, scale: 0.85, hp: 20, speed: 6.5 },
   tzarra: { form: 'cold',   colors: { top: '#145a36', belly: '#c8f0d8', stripe: '#06301a', fin: '#4fe08a' }, n: 1, scale: 1.9, hp: 60, speed: 3 },
@@ -35,7 +37,16 @@ export const HOUSE_CLOCK = {
   ardan:  { start: 0, every: 540, jump: 2 },     // рывками: долго ждут, потом сразу две ступени
   morg:   { start: 1, every: [240, 720] },       // скачками, после сделок с тьмой
 };
-const BASE_SIZE = { garr: 2, silve: 3, ardan: 2, tzarra: 5, morg: 3 };
+const BASE_SIZE = { garr: 3, silve: 3, ardan: 2, tzarra: 5, morg: 3 };
+const BITE = { garr: 10, silve: 6, ardan: 6, tzarra: 10, morg: 7 };
+// население и экономика Дома: живут всегда, даже когда игрок далеко
+export const START_POP = { garr: 4, silve: 3, ardan: 4, tzarra: 1, morg: 3 };
+export const POP_MAX = { garr: 7, silve: 5, ardan: 8, tzarra: 2, morg: 5 };
+const INCOME = { garr: 0.06, silve: 0.09, ardan: 0.11, tzarra: 0.08, morg: 0.07 }; // еды в секунду на рыбу
+const UPKEEP = 0.05;
+const HATCH = { garr: 70, silve: 85, ardan: 60, tzarra: 220, morg: 90 };           // секунд на новую рыбу
+const EGG_COST = 30;
+const ACT_R = 95, OFF_R = 125, VIS_MAX = 5; // рядом — настоящие рыбы, дальше — «в цифрах»
 const PLACE = { reef: 'у рифа', kelp: 'в водорослях', bones: 'у Рифа Костей', shallows: 'на отмели', abyss: 'у края бездны', open: 'в открытой воде' };
 const KEYS = Object.keys(LOOK);
 
@@ -45,6 +56,7 @@ export class SeaHouses {
   constructor(game, lines) {
     this.g = game;
     this.lines = lines;
+    this.pol = game.polLines || {};
     this.members = [];
     this.nests = [];
     const Z = SEA.zones, w = game.world;
@@ -55,8 +67,9 @@ export class SeaHouses {
       silve: new THREE.Vector3(Z.reef.x, 0, Z.reef.z),
       ardan: new THREE.Vector3(Z.kelp.x + 30, 0, Z.kelp.z + 10),
       tzarra: this.tzarraSpot.clone(),
-      morg: new THREE.Vector3(Z.bones.x - 30, 0, -175), // край бездны
+      morg: new THREE.Vector3(Z.bones.x - 30, 0, -158), // на обрыве над бездной
     };
+    this.arch = new HouseNests(w, game.rng, this.homes, SEA_HOUSE_COLOR);
     // кладки Домов: рядом с домом, на дне
     const NEST_OFF = { garr: [9, -6], silve: [-12, 8], ardan: [8, 10], tzarra: [6, -9], morg: [-8, 6] };
     for (const key of KEYS) {
@@ -79,10 +92,13 @@ export class SeaHouses {
       const c = HOUSE_CLOCK[key];
       all[key] = { gen: 1, tier: c.start, clock: this.nextClock(key) * this.g.rng.float(0.5, 1), mem: [], feud: false, debt: false, cool: 0 };
     }
-    return all[key];
+    const st = all[key];
+    if (st.pop == null) { st.pop = START_POP[key]; st.food = 40; st.hatchT = HATCH[key]; st.starveT = 0; }
+    return st;
   }
   nextClock(key) { const c = HOUSE_CLOCK[key].every; return Array.isArray(c) ? this.g.rng.float(c[0], c[1]) : c; }
 
+  popMax(key) { return POP_MAX[key] + (key === 'ardan' && this.state(key).tier >= 1 ? 2 : 0); }
   rel(key) { const r = this.g.lineage.rel || {}; return r[key] ?? (key === 'morg' ? -20 : 0); }
   change(key, d) {
     const r = (this.g.lineage.rel ||= { garr: 0, silve: 0, ardan: 0, tzarra: 0, morg: -20 });
@@ -108,7 +124,8 @@ export class SeaHouses {
     if (m.hunter) return true;
     if ((this.state(m.key).peaceUntil || 0) > this.g.world.time) return false; // перемирие после дара
     if (this.state(m.key).feud) return true;
-    return (m.key === 'morg' && !this.g.L.blight) || (m.key === 'garr' && this.rel('garr') < 15); // Скверна: Морги считают своей
+    if (m.key === 'morg') return !this.g.L.blight && this.rel('morg') < 30; // Скверна: Морги считают своей
+    return this.rel(m.key) < PERSONA[m.key].hostileBelow;
   }
   // подарок еды рыбе Дома: так в море заводят друзей
   giftTarget(p, range = 7.5) {
@@ -123,6 +140,12 @@ export class SeaHouses {
   gift(key, m) {
     const st = this.state(key), g = this.g;
     const hostile = st.feud || this.hostile({ key });
+    // Гарры не берут подачек от слабых — ни мира, ни дружбы за еду
+    if (key === 'garr' && g.p.size < 3) {
+      this.change(key, 1);
+      g.say(this.headName('garr'), SEA_HOUSE_COLOR.garr, this.pol.giftWeak || 'Гарры не берут подачек от слабых. Покажи силу.');
+      return 'scorn';
+    }
     if (hostile) {
       // враждебным дар — предложение мира: 45 секунд не нападают
       st.peaceUntil = g.world.time + 45;
@@ -131,7 +154,9 @@ export class SeaHouses {
       if (st.feud && this.rel(key) > -50) st.feud = false;
       return 'peace';
     }
-    this.change(key, { garr: 6, silve: 10, ardan: 15, tzarra: 10, morg: 10 }[key]);
+    const base = { garr: 6, silve: 10, ardan: 15, tzarra: 10, morg: 10 }[key];
+    let v = Math.max(1, Math.round(base * PERSONA[key].gift));
+    this.change(key, v);
     // дружному Дому подарок — повод поплыть вместе
     if (m && this.rel(key) >= 30 && this.startEscort(m)) return 'escort';
     return 'gift';
@@ -179,22 +204,98 @@ export class SeaHouses {
     this.thankT = {};
     for (const m of this.members) { this.g.world.scene.remove(m.f.object); m.f.dispose(); }
     this.members = [];
-    for (const key of KEYS) this.build(key);
-    for (const n of this.nests) this.refillNest(n);
+    for (const n of this.nests) { const st = this.state(n.key); if (st.nestT == null) this.refillNest(n); }
+    this.syncT = 0; // рыбы появятся в первом кадре, когда игрок уже на месте
+    this.on = {};
   }
 
-  build(key, keepPos) {
-    const g = this.g, w = g.world, d = LOOK[key], st = this.state(key);
-    const old = this.members.filter((m) => m.key === key && !m.hunter);
-    for (const m of old) { w.scene.remove(m.f.object); m.f.dispose(); }
-    this.members = this.members.filter((m) => !(m.key === key && !m.hunter));
-    const n = d.n + (key === 'ardan' && st.tier >= 1 ? 2 : 0);
-    for (let i = 0; i < n; i++) {
-      const m = this.makeFish(key, i === 0);
-      const prev = keepPos && old[i];
-      if (prev) { m.pos.copy(prev.pos); m.heading = prev.heading; }
-      m.name = i ? this.lines.names[key][(st.gen * 3 + i) % this.lines.names[key].length] : null;
-      this.members.push(m);
+  // ---------- уровни детализации: рядом рыбы настоящие, вдали Дом живёт «в цифрах» ----------
+  active(key) {
+    if (key === 'tzarra' || this.allOn) return true; // Тзарра — герой истории: всегда на месте (allOn — для проверок)
+    const p = this.g.p, h = this.homes[key];
+    if (!p) return false;
+    const d = Math.hypot(p.pos.x - h.x, p.pos.z - h.z);
+    const was = this.on?.[key];
+    const on = d < (was ? OFF_R : ACT_R);
+    (this.on ||= {})[key] = on;
+    return on;
+  }
+  sync() {
+    for (const key of KEYS) {
+      const st = this.state(key), on = this.active(key);
+      const mine = this.members.filter((m) => m.key === key && !m.hunter);
+      if (on) {
+        // недостающих — из гнезда; сначала глава
+        let n = mine.filter((m) => m.alive).length;
+        while (n < Math.min(st.pop, VIS_MAX)) { this.spawn(key, !this.members.some((m) => m.key === key && m.head && m.alive)); n++; }
+      } else {
+        // уплыла далеко — рыбы Дома снова «в цифрах» (спутники, охотники и налётчики остаются)
+        for (const m of mine) if (!m.escort && !m.raid && !m.chase && !m.war) this.drop(m);
+      }
+      // глава погибла — главой становится следующая
+      if (!this.members.some((m) => m.key === key && m.head && m.alive)) {
+        const nx = this.members.find((m) => m.key === key && m.alive && !m.hunter && !m.escort);
+        if (nx) { nx.head = true; nx.name = null; }
+      }
+    }
+  }
+  spawn(key, head, at) {
+    const st = this.state(key), m = this.makeFish(key, head);
+    const k = this.members.filter((x) => x.key === key).length;
+    m.name = head ? null : this.lines.names[key][(st.gen * 3 + k) % this.lines.names[key].length];
+    if (at) { m.pos.copy(at); m.wander.copy(at); }
+    this.members.push(m);
+    return m;
+  }
+
+  // экономика Дома: еда, расходы, рождение новых рыб, голод — для всех Домов всегда
+  economy(dt, t) {
+    const g = this.g, P = this.pol;
+    for (const key of KEYS) {
+      const st = this.state(key), nest = this.nests.find((n) => n.key === key);
+      st.food = Math.max(0, Math.min(120, st.food + dt * st.pop * (INCOME[key] - UPKEEP)));
+      // кладка: из еды выходят новые рыбы
+      const max = this.popMax(key);
+      if (nest.alive && st.pop < max && st.food >= EGG_COST) {
+        st.hatchT -= dt * (st.pop === 0 ? 2 : 1);
+        if (st.hatchT <= 0) {
+          st.hatchT = HATCH[key]; st.pop++; st.food -= EGG_COST;
+          if (this.on?.[key] && st.pop <= VIS_MAX) {
+            const m = this.spawn(key, !this.members.some((x) => x.key === key && x.head && x.alive), nest.pos.clone().setY(nest.pos.y + 1.5));
+            g.effects.ring(m.pos, SEA_HOUSE_COLOR[key], 16, 2.5, 0.5);
+            if (g.p.pos.distanceTo(m.pos) < 40) g.hud.toast(fill(P?.grew || '{house}: из кладки вышла новая рыба', { house: this.lines.title[key] }), 2.2);
+          }
+          if (st.pop === 1) g.news(fill(P?.reborn || 'Дом {house} вырастил новую рыбу', { house: this.lines.title[key] }));
+        }
+      }
+      // разорённая кладка понемногу восстанавливается
+      if (!nest.alive) { st.nestT = (st.nestT || 0) + dt; if (st.nestT > 150 && st.food > 20) { st.nestT = 0; this.refillNest(nest); } }
+      // голод: без еды рыбы Дома гибнут
+      if (st.food <= 0 && st.pop > 1) {
+        st.starveT += dt;
+        if (st.starveT > 90) { st.starveT = 0; st.pop--; g.news(fill(P?.starve || '{house} голодают', { house: this.lines.title[key] })); this.trimTo(key); }
+      } else st.starveT = 0;
+      // гнездо растёт: ступень пути и полный Дом
+      const lv = 1 + (st.tier >= 2 ? 1 : 0) + (st.pop >= max - 1 ? 1 : 0);
+      this.arch.set(key, lv, st.food, t);
+      st.lv = lv;
+    }
+  }
+  // лишние нарисованные рыбы, если население уменьшилось
+  trimTo(key) {
+    const st = this.state(key);
+    const mine = this.members.filter((m) => m.key === key && m.alive && !m.hunter && !m.escort);
+    while (mine.length > st.pop) this.drop(mine.pop());
+  }
+
+  // новое поколение Дома: рыбы меняют облик (новая ступень пути), остаются на местах
+  build(key) {
+    for (const m of this.members.filter((x) => x.key === key && x.alive)) {
+      const fresh = this.makeFish(key, m.head, m.hunter);
+      this.g.world.scene.remove(m.f.object); m.f.dispose();
+      Object.assign(fresh, { pos: m.pos, heading: m.heading, name: m.name, escort: m.escort, life: m.life, feud: m.feud, raid: m.raid, war: m.war });
+      fresh.wander.copy(m.wander);
+      Object.assign(m, fresh);
     }
   }
 
@@ -212,7 +313,7 @@ export class SeaHouses {
     return {
       key, f, pos, vel: new THREE.Vector3(), heading: g.rng.float(0, 6.28), wander: pos.clone(), hp, hpMax: hp, alive: true, t: 0, cd: 0,
       chase: false, flee: 0, head, kind: 'house', R: scale, size: BASE_SIZE[key] + (T >= 2 && key !== 'tzarra' ? 1 : 0),
-      bite: 6 + 2 * T + (key === 'tzarra' ? 4 : 0), hunger: g.rng.float(0, 0.6), lungeCd: 0, flashCd: 0, hunter: !!hunter,
+      bite: BITE[key] + 2 * T, hunger: g.rng.float(0, 0.6), lungeCd: 0, flashCd: 0, hunter: !!hunter,
     };
   }
 
@@ -225,7 +326,7 @@ export class SeaHouses {
     st.gen++;
     st.tier = Math.min(3, st.tier + (c.jump || 1));
     st.clock = this.nextClock(key);
-    this.build(key, true);
+    this.build(key);
     const nest = this.nests.find((n) => n.key === key);
     this.refillNest(nest);
     g.effects.ring(nest.pos.clone().setY(nest.pos.y + 0.5), SEA_HOUSE_COLOR[key], 40, 8, 0.8);
@@ -243,6 +344,7 @@ export class SeaHouses {
   sendHunters(key, feud) {
     const g = this.g;
     if (this.members.some((m) => m.hunter && m.key === key && m.alive)) return;
+    if (this.state(key).pop < 2) return; // некого послать
     for (let i = 0; i < 2; i++) {
       const m = this.makeFish(key, false, true);
       m.life = feud ? 240 : 150; m.feud = feud;
@@ -261,18 +363,16 @@ export class SeaHouses {
     // часы поколений идут сами, игрок их не двигает
     for (const key of KEYS) {
       const st = this.state(key);
-      st.clock -= dt;
+      st.clock -= dt * (st.food > 60 ? 1.5 : 1);
       if (st.clock <= 0) this.evolve(key);
     }
     this.updateNests(dt, t);
+    this.economy(dt, t);
+    this.syncT -= dt;
+    if (this.syncT <= 0) { this.syncT = 1; this.sync(); }
     this.watchDeeds(dt);
     for (const m of [...this.members]) {
-      if (!m.alive) {
-        if (m.hunter) { this.drop(m); continue; }
-        m.t -= dt;
-        if (m.t <= 0 && p.pos.distanceTo(this.homes[m.key]) > 50) { m.alive = true; m.hp = m.hpMax; m.f.object.visible = true; m.f.clearWounds?.(); m.pos.copy(this.homes[m.key]); m.pos.y = g.world.heightAt(m.pos.x, m.pos.z) + 3.5; }
-        continue;
-      }
+      if (!m.alive) { this.drop(m); continue; }
       if (m.hunter) { m.life -= dt; if (m.life <= 0 || p.dead) { this.drop(m); if (!p.dead && m.alive) g.hud.toast(this.lines.huntersGone[m.key], 2.4); continue; } }
       m.cd = Math.max(0, m.cd - dt); m.lungeCd -= dt; m.flashCd -= dt;
       m.flee = Math.max(0, m.flee - dt);
@@ -365,7 +465,7 @@ export class SeaHouses {
         if (!f.alive) m.prey = null;
         else {
           target = f.pos; sp = d.speed * 0.8; ty = f.pos.y;
-          if (m.pos.distanceTo(f.pos) < 1.2) { f.alive = false; f.t = 30; m.hunger = 0; m.prey = null; m.f.state.bite = 1; g.effects.burst(f.pos, '#ffe0c0', 6, 1.5, 0.3); }
+          if (m.pos.distanceTo(f.pos) < 1.2) { f.alive = false; f.t = 30; m.hunger = 0; m.prey = null; m.f.state.bite = 1; g.effects.burst(f.pos, '#ffe0c0', 6, 1.5, 0.3); st.food = Math.min(120, st.food + 6); }
         }
       } else if (Math.hypot(m.pos.x - m.wander.x, m.pos.z - m.wander.z) < 2 || g.rng.chance(dt * 0.05)) {
         const a = g.rng.float(0, 6.28), r = g.rng.float(0, m.key === 'silve' || m.key === 'ardan' ? 40 : 28);
@@ -452,6 +552,21 @@ export class SeaHouses {
     // охотники других Домов, что гонят игрока
     for (const h of this.members) if (h.alive && h.chase && h.key !== m.key && h.pos.distanceTo(p.pos) < 10) return { kind: 'house', o: h, forPlayer: true };
     return null;
+  }
+
+  // сила на глазах у Гарров: убитый хищник рядом с ними (или Тень — о ней узнает всё море)
+  respect(at, n, anywhere) {
+    const g = this.g, now = g.world.time;
+    if ((this.respT || 0) > now) return;
+    const seen = anywhere || Math.hypot(at.x - this.homes.garr.x, at.z - this.homes.garr.z) < 55 || this.members.some((m) => m.key === 'garr' && m.alive && m.pos.distanceTo(at) < 35);
+    if (!seen) return;
+    this.respT = now + 5;
+    this.change('garr', n);
+    if (!this.once.has('respect')) {
+      this.once.add('respect');
+      const m = this.members.find((x) => x.key === 'garr' && x.alive);
+      g.say(m ? this.name(m) : this.headName('garr'), SEA_HOUSE_COLOR.garr, this.pol.respectGarr || 'Гарры видели. Сильная — это уважают.');
+    }
   }
 
   // игрок убил хищника, который дрался с рыбой Дома, — Дом это видел
@@ -633,8 +748,11 @@ export class SeaHouses {
 
   die(m) {
     const g = this.g, d = LOOK[m.key];
+    if (!m.alive) return;
     m.alive = false; m.t = 90; m.f.object.visible = false; m.attacker = null;
-    if (m.escort && !this.g.p.dead) { /* сообщение — в damage */ }
+    const st = this.state(m.key);
+    st.pop = Math.max(0, st.pop - 1);
+    if (st.pop === 0) { const t = fill(this.pol?.fall || 'Дом {house} почти истреблён', { house: this.lines.title[m.key] }); g.news(t); g.hud.toast(t, 3); }
     const body = new FishBody(d.form, { features: HOUSE_PATH[m.key].slice(0, this.state(m.key).tier), ...d.colors });
     body.setScale(m.R); g.world.scene.add(body.object);
     g.fauna?.addCorpse(body, m.pos, 3, 45);
@@ -656,8 +774,10 @@ export class SeaHouses {
     const st = this.state(key);
     const path = HOUSE_PATH[key].slice(0, st.tier).map(mutName);
     const mem = st.mem.slice(-3).map((e) => fill(this.lines.memo[e.type], { name: e.name || '', place: e.place || '' }));
-    return { title: this.lines.title[key], head: this.headName(key), rel: this.rel(key), tier: st.tier, gen: st.gen, path, next: st.tier < 3 ? mutName(HOUSE_PATH[key][st.tier]) : null, about: this.lines.about[key], feud: st.feud, debt: st.debt, mem };
+    return { title: this.lines.title[key], head: this.headName(key), rel: this.rel(key), tier: st.tier, gen: st.gen, path, next: st.tier < 3 ? mutName(HOUSE_PATH[key][st.tier]) : null, about: this.lines.about[key], feud: st.feud, debt: st.debt, mem, pop: st.pop, popMax: this.popMax(key), food: Math.round(st.food), lv: st.lv || 1, hatch: st.pop < this.popMax(key) && st.food >= EGG_COST ? Math.ceil(st.hatchT) : null };
   }
+
+  marks() { return KEYS.map((k) => ({ type: 'nest', x: this.homes[k].x, z: this.homes[k].z, c: SEA_HOUSE_COLOR[k], r: 14 + (this.state(k).lv || 1) * 4, pop: this.state(k).pop })); }
 
   dots(see) {
     const p = this.g.p, out = [];

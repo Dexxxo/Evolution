@@ -48,6 +48,13 @@ export class Minimap {
         const r = S * (0.09 + 0.03 * Math.sin(this.t * 5));
         ctx.strokeStyle = m.c; ctx.lineWidth = px * 0.012; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
         ctx.beginPath(); ctx.arc(x, y, r * 0.35, 0, Math.PI * 2); ctx.fillStyle = m.c; ctx.fill();
+      } else if (m.type === 'nest') {
+        // гнездо Дома: угодья цветом Дома и ромб в центре
+        ctx.fillStyle = m.c + '22'; ctx.beginPath(); ctx.arc(x, y, m.r * k, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = m.c + '88'; ctx.lineWidth = px * 0.006; ctx.stroke();
+        const a = S * 0.05;
+        ctx.fillStyle = m.c; ctx.beginPath(); ctx.moveTo(x, y - a); ctx.lineTo(x + a, y); ctx.lineTo(x, y + a); ctx.lineTo(x - a, y); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#000a'; ctx.stroke();
       } else if (m.type === 'lair') {
         ctx.fillStyle = `rgba(160,90,255,${0.35 + 0.25 * Math.sin(this.t * 3)})`;
         ctx.beginPath(); ctx.arc(x, y, S * 0.12, 0, Math.PI * 2); ctx.fill();

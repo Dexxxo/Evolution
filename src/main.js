@@ -46,7 +46,7 @@ function setLoad(p, note) { $('loadFill').style.width = Math.round(p * 100) + '%
 
 async function boot() {
   setLoad(0.1, 'Мир пробуждается…');
-  const [mutationsData, creaturesData, lines, traitsData, k00, lines2, lines3, seaMutData, lines4, bestiary, questsData] = await Promise.all(['data/mutations.json', 'data/creatures.json', 'data/lines/ep01.json', 'data/traits.json', 'data/cutscenes/k00.json', 'data/lines/ep02.json', 'data/lines/ep03.json', 'data/sea_mutations.json', 'data/lines/ep04.json', 'data/bestiary.json', 'data/quests.json'].map((u) => fetch(u).then((r) => r.json())));
+  const [mutationsData, creaturesData, lines, traitsData, k00, lines2, lines3, seaMutData, lines4, bestiary, questsData, polLines] = await Promise.all(['data/mutations.json', 'data/creatures.json', 'data/lines/ep01.json', 'data/traits.json', 'data/cutscenes/k00.json', 'data/lines/ep02.json', 'data/lines/ep03.json', 'data/sea_mutations.json', 'data/lines/ep04.json', 'data/bestiary.json', 'data/quests.json', 'data/lines/politics.json'].map((u) => fetch(u).then((r) => r.json())));
   const book = new MutationBook(mutationsData);
 
   const qualityName = store.get('quality', pickDefaultQuality());
@@ -99,7 +99,7 @@ async function boot() {
   const shadow = new Prologue(k00, renderer, audio);
   const cutscenes = new Cutscenes({ scene, camera, player, cradle, effects, audio, cine, renderer });
   const ep2 = new Episode2({ scene, eco: ecosystem, effects, food, cradle, hud, audio, bubbles, lines: lines2, rng, hooks: { scaleFound: () => playScaleVision(), climax: () => playEnding2() } });
-  const sea = new SeaGame({ renderer, camera, input, hud, audio, quality: QUALITY[qualityName], broodLines: lines4.brood, houseLines: lines4.houses, bestiary, questsData: questsData.sea, hooks: { offerMutation: () => offerSeaMutation() } });
+  const sea = new SeaGame({ renderer, camera, input, hud, audio, quality: QUALITY[qualityName], broodLines: lines4.brood, houseLines: lines4.houses, polLines, bestiary, questsData: questsData.sea, hooks: { offerMutation: () => offerSeaMutation() } });
   const seaStory = new SeaStory({ sea, cine, audio, hud, lines: lines4, blocked: () => S.choosing || S.paused || S.mode !== 'play', onEpisodeDone: () => playEnding4() });
   const minimap = new Minimap($('minimap'), $('threatArrow'), $('dangerVignette'));
   const ep3 = new Episode3({ scene, eco: ecosystem, effects, cradle, hud, audio, bubbles, lines: lines3, rng, camera, houses: ep2.houses, hooks: { climax: () => playEnding3() } });
@@ -1094,7 +1094,7 @@ async function boot() {
     const el = $('relPop');
     el.innerHTML = '';
     const b = document.createElement('b'); b.className = 'up'; b.textContent = '+' + (after - before);
-    const s = document.createElement('span'); s.textContent = ` ${title}: ${relWord(after)} (${after})${after < 15 ? ' · до Долга ' + (15 - after) : ''}${how === 'peace' ? ' · перемирие 45 с' : how === 'escort' ? ' · плывёт с тобой' : after >= 15 && after < 30 ? ' · от 30 поплывут с тобой' : ''}`;
+    const s = document.createElement('span'); s.textContent = ` ${title}: ${relWord(after)} (${after})${after < 15 ? ' · до Долга ' + (15 - after) : ''}${how === 'peace' ? ' · перемирие 45 с' : how === 'escort' ? ' · плывёт с тобой' : how === 'scorn' ? ' · Гарры уважают только силу' : after >= 15 && after < 30 ? ' · от 30 поплывут с тобой' : ''}`;
     el.append(b, s); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
     clearTimeout(S.relPopT); S.relPopT = setTimeout(() => el.classList.remove('on'), 3600);
     if (!S.saidSeaGift) { S.saidSeaGift = true; hud.showHint('Отношения с Домами растут от подарков, поручений и боя: отбей их рыб от своры, помоги, когда зовут, — и Дома начнут драться за тебя и плавать с тобой', 7); }
@@ -1170,7 +1170,7 @@ async function boot() {
 
   function showSeaHouses(listEl) {
     $('housesTitle').textContent = 'Дома моря';
-    $('housesNote').textContent = 'Дома эволюционируют сами, по своему характеру. Обиды, долги и кровь передаются по роду.';
+    $('housesNote').textContent = 'Дома живут сами: кормятся, растят рыб в гнёздах и эволюционируют по своему характеру. Убитая рыба Дома не вернётся — Дом слабеет, пока не вырастит новую.';
     const byId = Object.fromEntries([...Object.values(seaMutData.trees).flat(2), ...seaMutData.common].map((m) => [m.id, m]));
     const mutName = (id) => byId[id]?.name || id;
     for (const k of HOUSE_KEYS) {
@@ -1182,6 +1182,7 @@ async function boot() {
       d.appendChild(relMeter(I.rel));
       const add = (t) => { const q = document.createElement('p'); q.textContent = t; d.appendChild(q); };
       add(`Глава: ${I.head}. Поколение ${I.gen}, ступень ${I.tier} из 3${I.path.length ? ': ' + I.path.join(', ') : ''}.${I.next ? ' Дальше: ' + I.next + '.' : ' Путь в море пройден.'}`);
+      add(`Гнездо ${'▮'.repeat(I.lv)}${'▯'.repeat(3 - I.lv)} · рыб ${I.pop} из ${I.popMax} · еды ${I.food}${I.hatch ? ` · новая рыба через ${I.hatch} с` : I.pop >= I.popMax ? ' · Дом полон' : ' · мало еды для кладки'}.`);
       add(I.about + '.');
       if (I.mem.length) add('Помнят: ' + I.mem.join('; ') + '.');
       listEl.appendChild(d);

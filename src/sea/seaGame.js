@@ -427,7 +427,8 @@ export class SeaGame {
         const H = g.houses;
         if (key === 'tzarra' && !g.lineage.era2.k07) return null;
         const m = H.members.find((x) => x.key === key && x.head && x.alive) || H.members.find((x) => x.key === key && x.alive && !x.hunter);
-        if (!m) return null;
+        // Дом далеко и живёт «в цифрах» — поручение ведёт к его гнезду
+        if (!m) return H.state(key).pop > 0 ? { pos: H.homes[key], say: (t) => g.say(H.lines.title[key], SEA_HOUSE_COLOR[key], t) } : null;
         return { pos: m.pos, say: (t) => g.say(H.name(m), SEA_HOUSE_COLOR[key], t) };
       },
       home: (key) => g.houses.homes[key],
@@ -575,7 +576,7 @@ export class SeaGame {
     if (kind === 'crab' || kind === 'puffer' || kind === 'moray' || kind === 'corpse') { const dead = this.fauna.strike(kind, o, dmg); if (dead && kind !== 'corpse') { this.quests.onKill(kind, o); this.killFx(o, 0.8); } return dead; }
     if (kind === 'pack' || kind === 'shadow') this.houses.onPlayerHit(kind, o); // отбила рыбу Дома — долг
     if (kind === 'boss') { this.boss.damage(dmg); return !o.alive; }
-    if (kind === 'pack') { this.life.damage(o, dmg); if (!o.alive) { this.quests.onKill('pack', o); this.killFx(o, o.leader ? 1.3 : 1); this.houses.onPackKill(o); } return !o.alive; }
+    if (kind === 'pack') { this.life.damage(o, dmg); if (!o.alive) { this.quests.onKill('pack', o); this.killFx(o, o.leader ? 1.3 : 1); this.houses.onPackKill(o); this.houses.respect(o.pos, o.leader ? 6 : 2); } return !o.alive; }
     if (kind === 'house') { this.quests.onBite(o.key); this.houses.damage(o, dmg); if (!o.alive) { this.quests.onKill('house', o); this.killFx(o, 1.1); } return !o.alive; }
     if (kind === 'hnest') return this.houses.biteNest(o);
     if (kind === 'shadow') {
@@ -588,6 +589,7 @@ export class SeaGame {
 
   shadowDown(o, news) {
     this.eat({ sat: 60, dna: 40, grow: 50 });
+    this.houses.respect(o.pos, 12, true);
     this.hud.toast('Тень повержена', 2.8);
     this.killFx(o, 2.2);
     this.news(news);
@@ -803,7 +805,7 @@ export class SeaGame {
     const dots = this.shadows.filter((s) => s.pos.distanceTo(p.pos) < see).map((s) => ({ x: s.pos.x, z: s.pos.z, c: '#ff3a2a', r: 2.2, scale: 1.4, pulse: s.chasing, label: 'Тень' }));
     for (const s of this.schools) dots.push({ x: s.c.x, z: s.c.z, c: '#e8f2ff', r: 1.6, scale: 1 });
     dots.push(...this.life.dots(see), ...this.houses.dots(see), ...this.fauna.dots(see));
-    const marks = [...this.brood.marks(), ...this.fauna.marks(), ...this.quests.marks()];
+    const marks = [...this.houses.marks(), ...this.brood.marks(), ...this.fauna.marks(), ...this.quests.marks()];
     if (!this.lineage.era2.k07) marks.push({ x: this.houses.tzarraSpot.x, z: this.houses.tzarraSpot.z, type: 'star', c: '#4fe08a' });
     return { R: SEA.radius, zones, player: p.pos, heading: p.heading, dots, marks, threat: this.threat };
   }
