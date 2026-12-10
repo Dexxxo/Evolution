@@ -46,7 +46,12 @@ const INCOME = { garr: 0.06, silve: 0.09, ardan: 0.11, tzarra: 0.08, morg: 0.07 
 const UPKEEP = 0.05;
 const HATCH = { garr: 70, silve: 85, ardan: 60, tzarra: 220, morg: 90 };           // секунд на новую рыбу
 const EGG_COST = 30;
-const ACT_R = 95, OFF_R = 125, VIS_MAX = 5; // рядом — настоящие рыбы, дальше — «в цифрах»
+const ACT_R = 95, OFF_R = 125, VIS_MAX = 5;
+// собиратели: какая доля рыб Дома носит еду в гнездо (по характеру), откуда и сколько
+const GATHER = { garr: 0.25, silve: 0.5, ardan: 0.6, tzarra: 0, morg: 0.4 };
+const GATHER_R = { garr: 55, silve: 60, ardan: 80, tzarra: 0, morg: 70 };
+const DELIVER = 4;
+const loadGeo = new THREE.IcosahedronGeometry(0.26, 1); // рядом — настоящие рыбы, дальше — «в цифрах»
 const PLACE = { reef: 'у рифа', kelp: 'в водорослях', bones: 'у Рифа Костей', shallows: 'на отмели', abyss: 'у края бездны', open: 'в открытой воде' };
 const KEYS = Object.keys(LOOK);
 
@@ -176,7 +181,7 @@ export class SeaHouses {
     if (!this.canEscort(m)) return false;
     const n = this.members.filter((x) => x.escort && x.alive).length;
     m.escort = { until: g.world.time + 240, slot: n ? -1 : 1 };
-    m.chase = false; m.flee = 0;
+    m.chase = false; m.flee = 0; m.load = 0; m.prey = null;
     g.say(this.name(m), SEA_HOUSE_COLOR[m.key], this.lines.escortJoin[m.key]);
     g.news(fill(this.lines.escortNews, { name: this.name(m) }));
     g.effects.ring(m.pos, SEA_HOUSE_COLOR[m.key], 18, 2.5, 0.5);
@@ -244,6 +249,13 @@ export class SeaHouses {
     const k = this.members.filter((x) => x.key === key).length;
     m.name = head ? null : this.lines.names[key][(st.gen * 3 + k) % this.lines.names[key].length];
     if (at) { m.pos.copy(at); m.wander.copy(at); }
+    // профессия: глава сидит дома, часть рыб — собиратели, по характеру Дома
+    if (!head) {
+      const mine = this.members.filter((x) => x.key === key && x.alive && !x.hunter && !x.head);
+      const gat = mine.filter((x) => x.role === 'gather').length;
+      if (gat < Math.round((mine.length + 1) * GATHER[key])) m.role = 'gather';
+    }
+    m.seekT = 0; m.rest = 0; m.load = 0;
     this.members.push(m);
     return m;
   }
@@ -253,7 +265,9 @@ export class SeaHouses {
     const g = this.g, P = this.pol;
     for (const key of KEYS) {
       const st = this.state(key), nest = this.nests.find((n) => n.key === key);
-      st.food = Math.max(0, Math.min(120, st.food + dt * st.pop * (INCOME[key] - UPKEEP)));
+      // еду дают рыбы «в цифрах»; видимые собиратели приносят её сами
+      const carriers = this.members.filter((m) => m.key === key && m.alive && m.role === 'gather' && !m.escort).length;
+      st.food = Math.max(0, Math.min(120, st.food + dt * (Math.max(0, st.pop - carriers) * INCOME[key] - st.pop * UPKEEP)));
       // кладка: из еды выходят новые рыбы
       const max = this.popMax(key);
       if (nest.alive && st.pop < max && st.food >= EGG_COST) {
@@ -293,7 +307,7 @@ export class SeaHouses {
     for (const m of this.members.filter((x) => x.key === key && x.alive)) {
       const fresh = this.makeFish(key, m.head, m.hunter);
       this.g.world.scene.remove(m.f.object); m.f.dispose();
-      Object.assign(fresh, { pos: m.pos, heading: m.heading, name: m.name, escort: m.escort, life: m.life, feud: m.feud, raid: m.raid, war: m.war });
+      Object.assign(fresh, { pos: m.pos, heading: m.heading, name: m.name, escort: m.escort, life: m.life, feud: m.feud, raid: m.raid, war: m.war, role: m.role, load: m.load, loadMesh: m.loadMesh, rest: m.rest || 0, seekT: 0 });
       fresh.wander.copy(m.wander);
       Object.assign(m, fresh);
     }
@@ -453,8 +467,39 @@ export class SeaHouses {
         const slot = new THREE.Vector3(p.pos.x - Math.sin(h) * 2 + Math.cos(h) * side * 3.2, 0, p.pos.z - Math.cos(h) * 2 - Math.sin(h) * side * 3.2);
         target = slot; ty = p.pos.y;
         const far = Math.hypot(slot.x - m.pos.x, slot.z - m.pos.z);
-        sp = far > 10 ? d.speed * 1.8 : far > 3 ? d.speed * 1.2 : Math.max(2, p.vel.length());
+        sp = far > 30 ? d.speed * 2.6 : far > 10 ? d.speed * 1.8 : far > 3 ? d.speed * 1.2 : Math.max(2, p.vel.length());
         m.hunger = 0;
+      } else if (m.role === 'gather' && !m.chase && !m.hunter) {
+        // собиратель: поймать рыбку в угодьях и отнести в гнездо
+        const hp = this.arch.pos(m.key);
+        if (m.load) {
+          target = hp; ty = hp.y + 1.8; sp = d.speed * 0.8;
+          if (Math.hypot(m.pos.x - hp.x, m.pos.z - hp.z) < 2.8) {
+            m.load = 0; m.hunger = 0; m.rest = g.rng.float(1.5, 4);
+            st.food = Math.min(120, st.food + DELIVER);
+            this.delivered = (this.delivered || 0) + 1;
+            if (dP < 60) { g.effects.ring(hp.clone().setY(hp.y + 0.6), SEA_HOUSE_COLOR[m.key], 8, 1.6, 0.35); g.effects.burst(hp.clone().setY(hp.y + 0.8), SEA_HOUSE_COLOR[m.key], 6, 1.2, 0.3); }
+          }
+        } else if ((m.rest -= dt) > 0 || st.food >= 115) {
+          target = m.wander; sp = d.speed * 0.4; // запас полон — отдыхают у гнезда
+          if (Math.hypot(m.pos.x - m.wander.x, m.pos.z - m.wander.z) < 2) m.wander.set(hp.x + g.rng.float(-7, 7), 0, hp.z + g.rng.float(-7, 7));
+        } else {
+          if (m.prey && !m.prey.alive) m.prey = null;
+          if (!m.prey && (m.seekT -= dt) <= 0) { m.seekT = 1.5; m.prey = this.findFood(m, home, GATHER_R[m.key]); }
+          if (m.prey) {
+            const f = m.prey;
+            target = f.pos; ty = f.pos.y; sp = d.speed * 0.9;
+            if (m.pos.distanceTo(f.pos) < 1.2 + m.R * 0.3) {
+              f.alive = false; f.t = 30; m.prey = null; m.load = 1; m.f.state.bite = 1;
+              if (dP < 60) g.effects.burst(f.pos, '#ffe0c0', 5, 1.3, 0.25);
+            }
+          } else if (Math.hypot(m.pos.x - m.wander.x, m.pos.z - m.wander.z) < 2 || g.rng.chance(dt * 0.1)) {
+            // косяков рядом нет — ищут дальше по угодьям
+            const a = g.rng.float(0, 6.28), r = g.rng.float(10, GATHER_R[m.key]);
+            m.wander.set(home.x + Math.cos(a) * r, 0, home.z + Math.sin(a) * r);
+          }
+        }
+        if (m.load && dP < 25 && !g.lineage.era2.saidGather && !g.cine) { g.lineage.era2.saidGather = true; g.hud.showHint(this.pol.gatherHint || '', 9); }
       } else if (m.key === 'tzarra') {
         const a = t * 0.15 + (m.head ? 0 : 3);
         m.wander.set(home.x + Math.cos(a) * 4, 0, home.z + Math.sin(a) * 4);
@@ -472,6 +517,7 @@ export class SeaHouses {
         m.wander.set(home.x + Math.cos(a) * r, 0, home.z + Math.sin(a) * r);
       }
       this.move(m, dt, target, sp, ty);
+      this.showLoad(m, t);
       if (m.chase && (!g.threat || dP < g.threat.dist)) g.threat = { x: m.pos.x, z: m.pos.z, dist: dP, level: m.hunter ? 0.7 : 0.55 };
     }
   }
@@ -499,17 +545,35 @@ export class SeaHouses {
 
   drop(m) {
     this.g.world.scene.remove(m.f.object); m.f.dispose();
+    if (m.loadMesh) { this.g.world.scene.remove(m.loadMesh); m.loadMesh.material.dispose(); m.loadMesh = null; }
     this.members = this.members.filter((x) => x !== m);
     if (this.g.atk && this.g.atk.o === m) this.g.atk = null;
   }
 
-  findFood(m) {
-    let best = null, bd = 25;
+  findFood(m, from, range) {
+    // без центра — рядом с рыбой; собиратели ищут по угодьям вокруг гнезда
+    let best = null, bd = from ? 1e9 : 25;
     for (const s of this.g.schools) {
-      if (s.c.distanceTo(m.pos) > 35) continue;
-      for (const f of s.fish) if (f.alive) { const d = f.pos.distanceTo(m.pos); if (d < bd) { bd = d; best = f; } }
+      if (from ? Math.hypot(s.c.x - from.x, s.c.z - from.z) > range + 10 : s.c.distanceTo(m.pos) > 35) continue;
+      for (const f of s.fish) if (f.alive) {
+        if (from && Math.hypot(f.pos.x - from.x, f.pos.z - from.z) > range) continue;
+        const d = f.pos.distanceTo(m.pos); if (d < bd) { bd = d; best = f; }
+      }
     }
     return best;
+  }
+
+  // светящийся комок еды во рту собирателя
+  showLoad(m, t) {
+    if (!m.load) { if (m.loadMesh) m.loadMesh.visible = false; return; }
+    if (!m.loadMesh) {
+      m.loadMesh = new THREE.Mesh(loadGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(SEA_HOUSE_COLOR[m.key]).multiplyScalar(1.5) }));
+      this.g.world.scene.add(m.loadMesh);
+    }
+    const r = m.R * 0.95;
+    m.loadMesh.visible = m.alive;
+    m.loadMesh.position.set(m.pos.x + Math.sin(m.heading) * r, m.pos.y - 0.05, m.pos.z + Math.cos(m.heading) * r);
+    m.loadMesh.scale.setScalar(m.R * (1 + Math.sin(t * 6) * 0.1));
   }
 
   nearestFry(at) {
@@ -708,6 +772,15 @@ export class SeaHouses {
     if (!m.alive) return;
     m.hp -= n;
     m.f.state.hurt = 1;
+    if (m.load) {
+      // укушенный собиратель роняет груз; если укусила ты — груз твой
+      m.load = 0; m.rest = 2;
+      if (!byOther) {
+        g.eat({ sat: 6, dna: 2, grow: 2 });
+        g.effects.burst(m.pos, SEA_HOUSE_COLOR[m.key], 10, 1.8, 0.35);
+        g.hud.toast(fill(this.pol.robbed || 'Отбила груз: {house}', { house: this.lines.title[m.key] }), 2);
+      }
+    }
     const st = this.state(m.key);
     if (byOther) {
       // убита не игроком: Тенью, сворой или родом игрока в бою
@@ -774,7 +847,7 @@ export class SeaHouses {
     const st = this.state(key);
     const path = HOUSE_PATH[key].slice(0, st.tier).map(mutName);
     const mem = st.mem.slice(-3).map((e) => fill(this.lines.memo[e.type], { name: e.name || '', place: e.place || '' }));
-    return { title: this.lines.title[key], head: this.headName(key), rel: this.rel(key), tier: st.tier, gen: st.gen, path, next: st.tier < 3 ? mutName(HOUSE_PATH[key][st.tier]) : null, about: this.lines.about[key], feud: st.feud, debt: st.debt, mem, pop: st.pop, popMax: this.popMax(key), food: Math.round(st.food), lv: st.lv || 1, hatch: st.pop < this.popMax(key) && st.food >= EGG_COST ? Math.ceil(st.hatchT) : null };
+    return { title: this.lines.title[key], head: this.headName(key), rel: this.rel(key), tier: st.tier, gen: st.gen, path, next: st.tier < 3 ? mutName(HOUSE_PATH[key][st.tier]) : null, about: this.lines.about[key], feud: st.feud, debt: st.debt, mem, pop: st.pop, popMax: this.popMax(key), food: Math.round(st.food), lv: st.lv || 1, hatch: st.pop < this.popMax(key) && st.food >= EGG_COST ? Math.ceil(st.hatchT) : null, gather: Math.round(GATHER[key] * 100) };
   }
 
   marks() { return KEYS.map((k) => ({ type: 'nest', x: this.homes[k].x, z: this.homes[k].z, c: SEA_HOUSE_COLOR[k], r: 14 + (this.state(k).lv || 1) * 4, pop: this.state(k).pop })); }

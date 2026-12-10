@@ -126,7 +126,7 @@ function morg(rng) {
   }
   const smoke = [];
   const sg = new THREE.SphereGeometry(0.8, 8, 6);
-  for (let i = 0; i < 6; i++) { const s = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: '#2a1040', transparent: true, opacity: 0.35, depthWrite: false })); s.userData.ph = i / 6; g.add(s); smoke.push(s); }
+  for (let i = 0; i < 3; i++) { const s = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: '#2a1040', transparent: true, opacity: 0.35, depthWrite: false })); s.userData.ph = i / 3; g.add(s); smoke.push(s); }
   return { g, R: 4, solid: [[4, 1.6, 0]], smoke };
 }
 
