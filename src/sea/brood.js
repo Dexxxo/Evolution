@@ -387,6 +387,8 @@ export class Brood {
     // угрозы рядом с кладкой: члены свор и Тени
     const enemies = [];
     for (const pk of g.life.packs) for (const e of pk.members) if (e.alive && Math.hypot(e.pos.x - c.pos.x, e.pos.z - c.pos.z) < AREA + 10) enemies.push(e);
+    // налётчики Домов тоже враги
+    for (const e of g.houses.members) if (e.alive && e.raid?.c === c && Math.hypot(e.pos.x - c.pos.x, e.pos.z - c.pos.z) < AREA + 10) enemies.push(e);
     const shadows = g.shadows.filter((sh) => sh.alive !== false && Math.hypot(sh.pos.x - c.pos.x, sh.pos.z - c.pos.z) < AREA + 16);
     // защитники: подростки и молодые, а также родитель рядом
     const guards = alive.filter((m) => m.stage >= 1);
@@ -425,12 +427,19 @@ export class Brood {
         sp = st.speed * 1.3; ty = 0.5;
       } else if (foe && fd < 10) {
         const foeHome = Math.hypot(foe.pos.x - c.pos.x, foe.pos.z - c.pos.z) < AREA + 2;
-        if (m.stage >= 1 && foeHome && !(foe.leader && m.stage === 1 && guards.length < 3)) {
+        if (m.stage >= 1 && foeHome && !((foe.leader || foe.kind === 'house') && m.stage === 1 && guards.length < 3)) {
           // подростки защищают младших: бросаются на врага и кусают
           m.mode = 'defend';
           target = foe.pos; sp = st.speed * 1.25; ty = foe.pos.y - g.world.heightAt(m.pos.x, m.pos.z);
           if (fd < 1.5 && m.biteCd <= 0) {
             m.biteCd = 1.1; m.f.state.bite = 1;
+            if (foe.kind === 'house') {
+              // налётчик Дома: искусанный подростками — уходит
+              g.houses.damage(foe, st.bite, 'ally');
+              if (foe.raid) foe.raid.hits = (foe.raid.hits || 0) + 1;
+              g.effects.burst(foe.pos, '#ffb0a0', 5, 1.4, 0.25);
+              if (!c.saidDefend && g.p.pos.distanceTo(m.pos) < 30) { c.saidDefend = true; g.hud.toast(this.lines.defend, 2.4); }
+            } else {
             g.life.damage(foe, st.bite, true);
             foe.pack.fryHit = (foe.pack.fryHit || 0) + 1;
             // дружный отпор: свора, которую искусали подростки, отступает
@@ -441,6 +450,7 @@ export class Brood {
             }
             g.effects.burst(foe.pos, '#ffb0a0', 5, 1.4, 0.25);
             if (!c.saidDefend && g.p.pos.distanceTo(m.pos) < 30) { c.saidDefend = true; g.hud.toast(this.lines.defend, 2.4); }
+            }
           }
         } else {
           // мальки сбиваются в тесный клубок за спинами старших
@@ -695,6 +705,7 @@ export class Brood {
   }
 
   marks() {
-    return this.clutches.map((c) => ({ x: c.pos.x, z: c.pos.z, type: 'star', c: this.g.life.packs.some((pk) => pk.raid === c) ? '#ff5a3a' : '#ffc890' }));
+    const H = this.g.houses;
+    return this.clutches.map((c) => ({ x: c.pos.x, z: c.pos.z, type: 'star', c: this.g.life.packs.some((pk) => pk.raid === c) || H.members.some((m) => m.raid?.c === c) || Object.values(H.raidOff || {}).some((r) => r?.c === c) ? '#ff5a3a' : '#ffc890' }));
   }
 }

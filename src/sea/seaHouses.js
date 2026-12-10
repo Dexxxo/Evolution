@@ -43,7 +43,12 @@ const BITE = { garr: 10, silve: 6, ardan: 6, tzarra: 10, morg: 7 };
 export const START_POP = { garr: 4, silve: 3, ardan: 4, tzarra: 1, morg: 3 };
 export const POP_MAX = { garr: 7, silve: 5, ardan: 8, tzarra: 2, morg: 5 };
 const INCOME = { garr: 0.06, silve: 0.09, ardan: 0.11, tzarra: 0.08, morg: 0.07 }; // еды в секунду на рыбу
-const UPKEEP = 0.05;
+// расход еды на рыбу: воины Гарров и Морги едят больше, чем добывают, — живут охотой и налётами
+const UPKEEP = { garr: 0.085, silve: 0.05, ardan: 0.05, tzarra: 0.03, morg: 0.075 };
+const TERR = { garr: 45, silve: 35, ardan: 40, tzarra: 0, morg: 40 };            // угодья вокруг гнезда
+const TERR_PEN = { garr: 2, silve: 1, ardan: 1, tzarra: 0, morg: 1 };
+const RAID_CD = 110;
+const HUNT_INC = { garr: 0.065, silve: 0, ardan: 0, tzarra: 0, morg: 0.035 };       // охота и падаль «в цифрах», когда Дом голоден
 const HATCH = { garr: 70, silve: 85, ardan: 60, tzarra: 220, morg: 90 };           // секунд на новую рыбу
 const EGG_COST = 30;
 const ACT_R = 95, OFF_R = 125, VIS_MAX = 5;
@@ -207,6 +212,9 @@ export class SeaHouses {
     this.once = new Set();
     this.escortNext ||= {};
     this.thankT = {};
+    this.raidNext ||= {};
+    this.raidOff = {}; // налёты вдали — не в сохранении (там ссылки на кладки)
+    this.terrT = {};
     for (const m of this.members) { this.g.world.scene.remove(m.f.object); m.f.dispose(); }
     this.members = [];
     for (const n of this.nests) { const st = this.state(n.key); if (st.nestT == null) this.refillNest(n); }
@@ -267,7 +275,12 @@ export class SeaHouses {
       const st = this.state(key), nest = this.nests.find((n) => n.key === key);
       // еду дают рыбы «в цифрах»; видимые собиратели приносят её сами
       const carriers = this.members.filter((m) => m.key === key && m.alive && m.role === 'gather' && !m.escort).length;
-      st.food = Math.max(0, Math.min(120, st.food + dt * (Math.max(0, st.pop - carriers) * INCOME[key] - st.pop * UPKEEP)));
+      const hunting = !this.on[key] && (st.goal === 'hunt' || st.goal === 'starve') ? st.pop * HUNT_INC[key] : 0;
+      st.food = Math.max(0, Math.min(120, st.food + dt * (Math.max(0, st.pop - carriers) * INCOME[key] + hunting - st.pop * UPKEEP[key])));
+      // стратегия: раз в несколько секунд Дом решает, чем заняться
+      st.planT = (st.planT ?? KEYS.indexOf(key) * 1.7) - dt;
+      if (st.planT <= 0) { st.planT = 8; this.plan(key); }
+      if (this.raidOff[key]) this.raidAbstract(key, dt);
       // кладка: из еды выходят новые рыбы
       const max = this.popMax(key);
       if (nest.alive && st.pop < max && st.food >= EGG_COST) {
@@ -457,10 +470,16 @@ export class SeaHouses {
         const reach = (foe.kind === 'shadow' ? 3.2 : 1.3) + m.R * 0.5;
         if (m.cd <= 0 && m.pos.distanceTo(o.pos) < reach) {
           m.cd = 1.25; m.f.state.bite = 1;
-          const dead = g.allyHit(foe.kind, o, m.bite, m.pos);
+          let dead;
+          if (foe.kind === 'hwar') { o.attackerH = m; this.damage(o, m.bite, 'war:' + m.key); dead = !o.alive; }
+          else dead = g.allyHit(foe.kind, o, m.bite, m.pos);
           if (!dead && foe.kind === 'pack') o.foe = { kind: 'house', o: m };
+          if (dead && foe.kind === 'pack') st.food = Math.min(120, st.food + 10); // добыча — в гнездо
         }
         if (m.pos.distanceTo(o.pos) < 4) m.f.state.bite = Math.max(m.f.state.bite, 0.5);
+      } else if (m.raid) {
+        this.raidStep(m, dt, d);
+        target = m.raidTo || home; sp = d.speed * 1.05; ty = (m.raidTo?.y ?? m.pos.y) + 1.2;
       } else if (m.escort) {
         // спутник держится сбоку от игрока
         const h = p.heading || 0, side = m.escort.slot;
@@ -485,7 +504,7 @@ export class SeaHouses {
           if (Math.hypot(m.pos.x - m.wander.x, m.pos.z - m.wander.z) < 2) m.wander.set(hp.x + g.rng.float(-7, 7), 0, hp.z + g.rng.float(-7, 7));
         } else {
           if (m.prey && !m.prey.alive) m.prey = null;
-          if (!m.prey && (m.seekT -= dt) <= 0) { m.seekT = 1.5; m.prey = this.findFood(m, home, GATHER_R[m.key]); }
+          if (!m.prey && (m.seekT -= dt) <= 0) { m.seekT = 1.5; m.prey = this.findFood(m, home, GATHER_R[m.key] * (st.goal === 'forage' ? 1.7 : 1)); }
           if (m.prey) {
             const f = m.prey;
             target = f.pos; ty = f.pos.y; sp = d.speed * 0.9;
@@ -495,7 +514,7 @@ export class SeaHouses {
             }
           } else if (Math.hypot(m.pos.x - m.wander.x, m.pos.z - m.wander.z) < 2 || g.rng.chance(dt * 0.1)) {
             // косяков рядом нет — ищут дальше по угодьям
-            const a = g.rng.float(0, 6.28), r = g.rng.float(10, GATHER_R[m.key]);
+            const a = g.rng.float(0, 6.28), r = g.rng.float(10, GATHER_R[m.key] * (st.goal === 'forage' ? 1.7 : 1));
             m.wander.set(home.x + Math.cos(a) * r, 0, home.z + Math.sin(a) * r);
           }
         }
@@ -582,6 +601,179 @@ export class SeaHouses {
     return best;
   }
 
+  // ---------- стратегия: цель Дома ----------
+  goalText(key) {
+    const st = this.state(key), r = this.raidOff[key] || this.members.find((m) => m.key === key && m.raid)?.raid;
+    const who = r ? (r.kind === 'clutch' ? 'твою кладку' : `кладку Дома ${this.lines.title[r.key]}`) : '';
+    return {
+      raid: `налёт на ${who}`, forage: 'голодают — ищут еду дальше от гнезда', hunt: 'охотятся на своры ради еды',
+      breed: 'копят еду и растят новых рыб', gather: 'собирают еду', full: 'сыты и сильны — Дом полон', starve: 'голодают',
+      keep: 'хранят традиции и растут медленно',
+    }[st.goal] || 'собирают еду';
+  }
+
+  plan(key) {
+    const g = this.g, st = this.state(key), now = g.world.time;
+    if (this.raidOff[key] || this.members.some((m) => m.key === key && m.raid && m.alive)) { st.goal = 'raid'; return; }
+    if (key === 'tzarra') { st.goal = 'keep'; return; }
+    const hungry = st.food < (key === 'garr' ? 45 : key === 'morg' ? 40 : 20);
+    const ready = (this.raidNext[key] || 0) < now && st.pop >= 2;
+    let tgt = null;
+    if (hungry && ready && !g.cine) {
+      if (key === 'garr') tgt = this.clutchTarget(key, 70) || this.nestTarget(key, 'enemy') || (st.food < 20 ? this.clutchTarget(key, 170) : null);
+      else if (key === 'morg') tgt = this.weakest(key);
+      else if (st.food < 5 && this.rel(key) < 0) tgt = this.clutchTarget(key, 150); // Арданы и Сильвэ грабят только в крайнем голоде
+    }
+    if (tgt) { this.startRaid(key, tgt); return; }
+    const max = this.popMax(key);
+    st.goal = hungry ? (key === 'garr' ? 'hunt' : key === 'morg' ? 'starve' : 'forage') : st.pop < max ? (st.food >= EGG_COST ? 'breed' : 'gather') : 'full';
+  }
+
+  // чужая кладка игрока: Дом не дружит с игроком, кладка не дальше range от гнезда
+  clutchTarget(key, range) {
+    if (this.g.world.time < 240) return null; // первые минуты жизни в море — передышка
+    if (this.isAlly(key) || (key !== 'garr' && key !== 'morg' && this.rel(key) >= 15)) return null;
+    const h = this.homes[key];
+    let best = null, bd = range;
+    for (const c of this.g.brood.clutches) { const d = Math.hypot(c.pos.x - h.x, c.pos.z - h.z); if (d < bd && this.g.brood.alive(c)) { bd = d; best = c; } }
+    return best ? { kind: 'clutch', c: best, pos: best.pos } : null;
+  }
+  nestTarget(key, mode) {
+    const enemies = { garr: ['ardan', 'silve'], morg: ['silve', 'ardan'] }[key] || [];
+    for (const v of enemies) { const n = this.nests.find((x) => x.key === v); if (n?.alive) return { kind: 'nest', key: v, pos: n.pos }; }
+    return null;
+  }
+  // Морги бьют по слабому: кладка игрока без охраны или кладка самого малочисленного Дома
+  weakest(key) {
+    const g = this.g, c = this.clutchTarget(key, 200);
+    if (c && g.p.pos.distanceTo(c.c.pos) > 50) return c;
+    let best = null, bp = 1e9;
+    for (const v of KEYS) {
+      if (v === key || v === 'tzarra') continue;
+      const n = this.nests.find((x) => x.key === v), pop = this.state(v).pop;
+      if (n?.alive && pop < bp) { bp = pop; best = { kind: 'nest', key: v, pos: n.pos }; }
+    }
+    return best && bp <= 3 ? best : c;
+  }
+
+  startRaid(key, tgt) {
+    const g = this.g, st = this.state(key), now = g.world.time;
+    this.raidNext[key] = now + RAID_CD;
+    st.goal = 'raid';
+    const near = g.p.pos.distanceTo(tgt.pos) < 120;
+    const mine = tgt.kind === 'clutch';
+    const T = this.lines.title[key];
+    if (mine) {
+      g.hud.toast(fill(this.pol.raidToast, { house: T }), 3); g.audio.tone?.(110, 0.6, 'sawtooth', 0.04, 0.8);
+      if (!g.lineage.era2.saidRaid) { g.lineage.era2.saidRaid = true; setTimeout(() => g.hud.showHint(this.pol.raidHint, 10), 1800); }
+    }
+    g.news(fill(this.pol.raidNews2 || '{house}: налёт на {who}', { house: T, who: mine ? 'твою кладку' : `кладку Дома ${this.lines.title[tgt.key]}` }));
+    if (!near && !this.on[key]) { this.raidOff[key] = { ...tgt, t: 35 }; return; } // далеко — исход «в цифрах»
+    // налётчики: две рыбы, не глава; если Дом «в цифрах» — выплывают из гнезда
+    let party = this.members.filter((m) => m.key === key && m.alive && !m.head && !m.escort && !m.hunter);
+    while (party.length < Math.min(2, st.pop - 1)) party.push(this.spawn(key, false));
+    party = party.slice(0, 2);
+    for (const m of party) { m.raid = { ...tgt, t: 70, ate: 0, hp0: m.hp }; m.load = 0; m.prey = null; }
+    const lead = party[0];
+    if (lead && lead.pos.distanceTo(g.p.pos) < 40) g.say(this.name(lead), SEA_HOUSE_COLOR[key], this.pol.raidSay[key]);
+  }
+
+  // налёт рыбы: доплыть, съесть икру/мальков, вернуться
+  raidStep(m, dt) {
+    const g = this.g, r = m.raid, st = this.state(m.key);
+    r.t -= dt;
+    let pos = null;
+    if (r.kind === 'clutch') pos = this.g.brood.clutches.includes(r.c) && this.g.brood.alive(r.c) ? r.c.pos : null;
+    else { const n = this.nests.find((x) => x.key === r.key); pos = n?.alive ? n.pos : null; }
+    const end = (why) => {
+      m.raid = null; m.raidTo = null; m.wander.copy(this.homes[m.key]);
+      if (why === 'beaten' && r.kind === 'clutch' && m.pos.distanceTo(g.p.pos) < 60) g.hud.toast(fill(this.pol.raidBeaten || '{house} отступили от кладки', { house: this.lines.title[m.key] }), 2.4);
+    };
+    if (!pos || r.t <= 0 || r.ate >= 4) return end('done');
+    if (m.hp < r.hp0 * 0.45 || (r.hits || 0) >= 4) return end('beaten');
+    m.raidTo = pos;
+    if (r.kind === 'clutch') {
+      const dC = g.p.pos.distanceTo(pos);
+      if (!g.threat || dC < g.threat.dist) g.threat = { x: pos.x, z: pos.z, dist: dC, level: 0.6 };
+    }
+    if (Math.hypot(m.pos.x - pos.x, m.pos.z - pos.z) > 3.5) return;
+    m.raidCd = (m.raidCd ?? 1) - dt;
+    if (m.raidCd > 0) return;
+    m.raidCd = 2.2; m.f.state.bite = 1;
+    const near = g.p.pos.distanceTo(pos) < 60;
+    if (r.kind === 'clutch') {
+      const c = r.c;
+      if (!c.hatched) {
+        c.count--; c.traits.pop(); r.ate++; st.food = Math.min(120, st.food + 5);
+        if (near) g.effects.burst(pos.clone().setY(pos.y + 0.4), '#ffb27a', 8, 1.5, 0.3);
+        if (c.count <= 0) { g.hud.toast(g.brood.lines.eatenEggs, 2.4); g.brood.removeClutch(c); }
+      } else {
+        let fb = null, fd = 6;
+        for (const f of c.fry) if (f.alive && !f.follow) { const d = f.pos.distanceTo(m.pos); if (d < fd) { fd = d; fb = f; } }
+        if (fb) { g.brood.hurtKin(fb, m.bite, this.lines.title[m.key]); if (!fb.alive) { r.ate++; st.food = Math.min(120, st.food + 6); } }
+      }
+    } else {
+      const n = this.nests.find((x) => x.key === r.key);
+      n.count = Math.max(0, n.count - 2); r.ate++; st.food = Math.min(120, st.food + 5);
+      if (near) g.effects.burst(pos.clone().setY(pos.y + 0.4), '#ffb27a', 8, 1.5, 0.3);
+      this.callHelp(this.members.find((x) => x.key === r.key && x.alive) || { key: r.key, pos }, m.key);
+      if (n.count <= 0) {
+        n.alive = false; n.eggs.g.visible = false;
+        const t = fill(this.pol.nestRuined || '{a} разорили кладку Дома {b}', { a: this.lines.title[m.key], b: this.lines.title[r.key] });
+        g.news(t); if (near) g.hud.toast(t, 2.6);
+      }
+    }
+  }
+
+  // налёт вдали: исход решают числа — сила налётчиков против защиты
+  raidAbstract(key, dt) {
+    const g = this.g, st = this.state(key), r = this.raidOff[key];
+    r.t -= dt;
+    // игрок подплыла близко — налёт становится настоящим
+    if (g.p.pos.distanceTo(r.pos) < 110 || r.t <= 0) {
+      if (r.t > 0) { this.raidOff[key] = null; this.raidNext[key] = 0; this.startRaid(key, r); this.raidNext[key] = g.world.time + RAID_CD; return; }
+      this.raidOff[key] = null;
+      const T = this.lines.title[key];
+      if (r.kind === 'clutch') {
+        const c = r.c, B = g.brood;
+        if (!B.clutches.includes(c) || !B.alive(c)) return;
+        const guards = c.hatched ? c.fry.filter((f) => f.alive && !f.follow && f.stage >= 1).length : 0;
+        if (g.rng.chance(Math.min(0.8, guards * 0.3))) { g.news(fill(this.pol.raidRepelled || 'Твои подростки отбили налёт: {house}', { house: T })); g.hud.toast(fill(this.pol.raidRepelled || 'Твои подростки отбили налёт: {house}', { house: T }), 2.6); return; }
+        let lost = 0;
+        if (!c.hatched) { const k = Math.min(c.count, 3); c.count -= k; c.traits.splice(-k); lost = k; if (c.count <= 0) B.removeClutch(c); }
+        else for (const f of c.fry.filter((x) => x.alive && !x.follow).sort((a, b) => a.stage - b.stage).slice(0, 2)) { B.hurtKin(f, 999, T); lost++; }
+        st.food = Math.min(120, st.food + lost * 6);
+        const t = fill(this.pol.raidLost || '{house} разорили твою кладку: потеряно {n}', { house: T, n: lost });
+        g.news(t); g.hud.toast(t, 3);
+      } else {
+        const n = this.nests.find((x) => x.key === r.key);
+        const defense = this.state(r.key).pop * (r.key === 'tzarra' ? 3 : 1);
+        if (!n.alive || g.rng.chance(Math.min(0.7, defense * 0.12))) { g.news(fill(this.pol.raidFailed || '{b} отбились от {a}', { a: T, b: this.lines.title[r.key] })); return; }
+        n.count = Math.max(0, n.count - 8); st.food = Math.min(120, st.food + 20);
+        if (n.count <= 0) { n.alive = false; n.eggs.g.visible = false; }
+        g.news(fill(this.pol.nestRuined || '{a} разорили кладку Дома {b}', { a: T, b: this.lines.title[r.key] }));
+      }
+    }
+  }
+
+  // ты ешь рыбу в чужих угодьях
+  onPlayerFish(at) {
+    const g = this.g, now = g.world.time;
+    for (const k of KEYS) {
+      if (!TERR[k] || this.isAlly(k)) continue;
+      const h = this.homes[k];
+      if (Math.hypot(at.x - h.x, at.z - h.z) > TERR[k]) continue;
+      if ((this.terrT[k] || 0) > now) continue;
+      this.terrT[k] = now + 12;
+      this.change(k, -TERR_PEN[k]);
+      if (!this.once.has('terr' + k)) {
+        this.once.add('terr' + k);
+        const m = this.members.find((x) => x.key === k && x.alive);
+        g.say(m ? this.name(m) : this.headName(k), SEA_HOUSE_COLOR[k], this.pol.territory[k]);
+      }
+    }
+  }
+
   // с кем драться этой рыбе Дома: кто напал на неё, свора у дома и кладки,
   // а союзникам — те, кто нападает на игрока, и та, кого кусает игрок
   foeFor(m, dP, fromHome) {
@@ -589,6 +781,19 @@ export class SeaHouses {
     const a = m.attacker;
     if (a && (!a.alive || a.pos.distanceTo(m.pos) > 16)) m.attacker = null;
     if (m.attacker) return { kind: 'pack', o: m.attacker };
+    // рыба другого Дома укусила — ответ
+    const ah = m.attackerH;
+    if (ah && (!ah.alive || ah.pos.distanceTo(m.pos) > 18)) m.attackerH = null;
+    if (m.attackerH) return { kind: 'hwar', o: m.attackerH };
+    // налётчики другого Дома у нашего гнезда — гнать
+    const hh = this.homes[m.key];
+    for (const r of this.members) if (r.alive && r.raid && r.key !== m.key && r.raid.key === m.key && Math.hypot(r.pos.x - hh.x, r.pos.z - hh.z) < 30 && r.pos.distanceTo(m.pos) < 26) return { kind: 'hwar', o: r };
+    // голодные Гарры охотятся на своры у своих угодий
+    if (m.key === 'garr' && this.state('garr').food < 70 && !m.escort) {
+      let pb = null, pd = 18;
+      for (const pk of g.life.packs) if (pk.mode !== 'flee') for (const e of pk.members) if (e.alive && Math.hypot(e.pos.x - hh.x, e.pos.z - hh.z) < 55) { const d = e.pos.distanceTo(m.pos); if (d < pd) { pd = d; pb = e; } }
+      if (pb) return { kind: 'pack', o: pb, hunt: true };
+    }
     const ally = !!m.escort || (this.isAlly(m.key) && !p.dead && !g.cine);
     const home = this.homes[m.key], nest = this.nests.find((n) => n.key === m.key);
     let best = null, bd = 1e9;
@@ -646,14 +851,14 @@ export class SeaHouses {
   }
 
   // зов о помощи: свора напала на рыбу Дома
-  callHelp(m) {
+  callHelp(m, foeKey) {
     const g = this.g, p = g.p, now = g.world.time;
     m.underAttack = now + 8;
     if (this.hostile(m) || p.dead || g.cine || (this.callT?.[m.key] || 0) > now) return;
     (this.callT ||= {})[m.key] = now + 45;
     const dP = m.pos.distanceTo(p.pos);
     if (dP > 110) return;
-    const t = fill(this.lines.helpToast, { house: this.lines.title[m.key] });
+    const t = foeKey ? fill(this.pol.warHelp || '{house} зовут на помощь: напали {foe}', { house: this.lines.title[m.key], foe: this.lines.title[foeKey] }) : fill(this.lines.helpToast, { house: this.lines.title[m.key] });
     g.hud.toast(t, 3);
     g.news(t);
     if (dP < 45) g.say(this.name(m), SEA_HOUSE_COLOR[m.key], this.lines.help[m.key]);
@@ -784,15 +989,33 @@ export class SeaHouses {
     const st = this.state(m.key);
     if (byOther) {
       // убита не игроком: Тенью, сворой или родом игрока в бою
-      if (byOther === 'pack') this.callHelp(m);
+      if (byOther === 'pack' || (typeof byOther === 'string' && byOther.startsWith('war:'))) this.callHelp(m, byOther !== 'pack' ? byOther.slice(4) : null);
       if (m.hp <= 0) {
         const escort = m.escort;
         this.die(m);
         if (m.key === 'garr') st.clock -= HOUSE_CLOCK.garr.war;
         const nm = m.name || this.lines.kin[m.key];
         if (escort) { m.escort = null; this.escortNext[m.key] = g.world.time + 200; g.news(fill(this.lines.escortDown, { name: nm, house: this.lines.title[m.key] })); g.hud.toast(fill(this.lines.escortDown, { name: nm, house: this.lines.title[m.key] }), 3); }
+        else if (typeof byOther === 'string' && byOther.startsWith('war:')) {
+          const a = byOther.slice(4);
+          this.state(a).food = Math.min(120, this.state(a).food + 12);
+          g.news(fill(this.pol.warKill || '{a} загрызли рыбу {b}', { a: this.lines.title[a], b: this.lines.title[m.key] }));
+          if (m.pos.distanceTo(g.p.pos) < 50) g.hud.toast(fill(this.pol.warKill || '{a} загрызли рыбу {b}', { a: this.lines.title[a], b: this.lines.title[m.key] }), 2.4);
+        }
         else if (byOther === 'ally') { if (m.hunter) g.hud.toast(fill(this.lines.hunterDown, { house: this.lines.title[m.key] }), 2.4); g.news(`${this.lines.title[m.key]}: ${nm} пал(а) в бою с твоим родом`); }
         else if (m.pos.distanceTo(g.p.pos) < 40) g.say(this.lines.title[m.key], SEA_HOUSE_COLOR[m.key], fill(byOther === 'pack' ? this.lines.takenByPack : this.lines.takenByShadow, { name: nm }));
+      }
+      return;
+    }
+    // налётчик у твоей кладки: защищать свой род — право, Дом не обижается
+    if (m.raid?.kind === 'clutch') {
+      m.raid.hits = (m.raid.hits || 0) + 1;
+      m.chase = true;
+      if (m.hp <= 0) {
+        this.die(m);
+        g.eat({ sat: 20, dna: 12, grow: 14 });
+        g.hud.toast(fill(this.pol.raiderDown || 'Ты отбила налётчика Дома {house}', { house: this.lines.title[m.key] }), 2.4);
+        this.respect(m.pos, 4);
       }
       return;
     }
@@ -847,7 +1070,7 @@ export class SeaHouses {
     const st = this.state(key);
     const path = HOUSE_PATH[key].slice(0, st.tier).map(mutName);
     const mem = st.mem.slice(-3).map((e) => fill(this.lines.memo[e.type], { name: e.name || '', place: e.place || '' }));
-    return { title: this.lines.title[key], head: this.headName(key), rel: this.rel(key), tier: st.tier, gen: st.gen, path, next: st.tier < 3 ? mutName(HOUSE_PATH[key][st.tier]) : null, about: this.lines.about[key], feud: st.feud, debt: st.debt, mem, pop: st.pop, popMax: this.popMax(key), food: Math.round(st.food), lv: st.lv || 1, hatch: st.pop < this.popMax(key) && st.food >= EGG_COST ? Math.ceil(st.hatchT) : null, gather: Math.round(GATHER[key] * 100) };
+    return { title: this.lines.title[key], head: this.headName(key), rel: this.rel(key), tier: st.tier, gen: st.gen, path, next: st.tier < 3 ? mutName(HOUSE_PATH[key][st.tier]) : null, about: this.lines.about[key], feud: st.feud, debt: st.debt, mem, pop: st.pop, popMax: this.popMax(key), food: Math.round(st.food), lv: st.lv || 1, hatch: st.pop < this.popMax(key) && st.food >= EGG_COST ? Math.ceil(st.hatchT) : null, gather: Math.round(GATHER[key] * 100), goal: this.goalText(key) };
   }
 
   marks() { return KEYS.map((k) => ({ type: 'nest', x: this.homes[k].x, z: this.homes[k].z, c: SEA_HOUSE_COLOR[k], r: 14 + (this.state(k).lv || 1) * 4, pop: this.state(k).pop })); }

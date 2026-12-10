@@ -549,6 +549,7 @@ export class SeaGame {
     if (kind === 'fish') {
       if (!o.alive) return true;
       o.alive = false; o.t = 30;
+      this.houses.onPlayerFish(o.pos);
       const w = this.L.swallow ? 1.6 : 1;
       this.eat({ sat: 9 * w, dna: 5, grow: 6 * w });
       this.effects.burst(o.pos, '#ffe0c0', 10, 2.5, 0.3);
