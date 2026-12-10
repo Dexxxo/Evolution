@@ -1,17 +1,25 @@
 import * as THREE from 'three';
 import { SEA_HOUSE_COLOR } from './seaHouses.js';
+import { MAP_K } from './seaWorld.js';
 
 // Стратегические объекты моря: у каждого есть хозяин (Дом, игрок или никто), состояние и выгода.
 // Захват — присутствием: кто держится у объекта, пока хозяина рядом нет, тот его и забирает.
 // Состояние хранится в роду (lineage.era2.sites) и переживает смерть и наследника.
 
+const K = MAP_K;
 export const SITES = [
-  { id: 'reefE', type: 'food', name: 'Пищевой риф Восхода', x: -55, z: 75, owner: null },
-  { id: 'garden', type: 'food', name: 'Глубинный сад', x: -110, z: -70, owner: 'ardan' },
-  { id: 'spring', type: 'spring', name: 'Целебный родник', x: 150, z: 75, owner: 'silve' },
-  { id: 'vent', type: 'mutation', name: 'Источник мутаций', x: 40, z: -150, owner: 'morg' },
-  { id: 'wild', type: 'wild', name: 'Брошенное гнездо', x: -10, z: 20, owner: null },
-  { id: 'ruin', type: 'ruin', name: 'Древние руины', x: -60, z: -140, owner: null },
+  { id: 'reefE', type: 'food', name: 'Пищевой риф Восхода', x: -55 * K, z: 75 * K, owner: null },
+  { id: 'garden', type: 'food', name: 'Глубинный сад', x: -110 * K, z: -70 * K, owner: 'ardan' },
+  { id: 'spring', type: 'spring', name: 'Целебный родник', x: 150 * K, z: 75 * K, owner: 'silve' },
+  { id: 'vent', type: 'mutation', name: 'Источник мутаций', x: 40 * K, z: -150 * K, owner: 'morg' },
+  { id: 'wild', type: 'wild', name: 'Брошенное гнездо', x: -10 * K, z: 20 * K, owner: null },
+  { id: 'ruin', type: 'ruin', name: 'Древние руины', x: -60 * K, z: -140 * K, owner: null },
+  // новые места на широкой карте
+  { id: 'reefW', type: 'food', name: 'Западная отмель', x: -235, z: 210, owner: null },
+  { id: 'reefS', type: 'food', name: 'Южный сад', x: 300, z: -60, owner: null },
+  { id: 'spring2', type: 'spring', name: 'Тёплый родник', x: -300, z: -180, owner: null },
+  { id: 'wild2', type: 'wild', name: 'Старое гнездо', x: 230, z: 230, owner: null },
+  { id: 'wild3', type: 'wild', name: 'Гнездо у обрыва', x: -150, z: -270, owner: null },
 ];
 
 const R = { food: 9, spring: 8, mutation: 8, wild: 10, ruin: 12 };

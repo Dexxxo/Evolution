@@ -27,13 +27,20 @@ export class Minimap {
     const css = this.el.clientWidth || 120;
     const px = Math.round(css * Math.min(2, devicePixelRatio || 1));
     if (cvs.width !== px) { cvs.width = px; cvs.height = px; }
-    const S = px / 2, k = (S * 0.94) / data.R;
-    const X = (x) => S + x * k, Y = (z) => S + z * k;
+    // большая карта: в обычном виде — окно вокруг игрока, по касанию — всё море
+    const local = data.view && data.view < data.R && !this.big;
+    const span = local ? data.view : data.R;
+    const cx = local ? data.player.x : 0, cz = local ? data.player.z : 0;
+    const S = px / 2, k = (S * 0.94) / span;
+    const X = (x) => S + (x - cx) * k, Y = (z) => S + (z - cz) * k;
+    // важная метка за краем окна — прижать к краю, чтобы было видно направление
+    const edge = (x, y) => { const dx = x - S, dy = y - S, d = Math.hypot(dx, dy), lim = S * 0.86; return d > lim ? [S + dx / d * lim, S + dy / d * lim, true] : [x, y, false]; };
     ctx.clearRect(0, 0, px, px);
     ctx.save();
     ctx.beginPath(); ctx.arc(S, S, S * 0.97, 0, Math.PI * 2); ctx.clip();
     // зоны
     ctx.fillStyle = '#071c22'; ctx.fillRect(0, 0, px, px);
+    if (local) { ctx.fillStyle = '#04121a'; ctx.beginPath(); ctx.arc(X(0), Y(0), data.R * k + px, 0, Math.PI * 2); ctx.arc(X(0), Y(0), data.R * k, 0, Math.PI * 2, true); ctx.fill(); }
     for (const z of data.zones) {
       ctx.fillStyle = z.c;
       if (z.rect) { const [x0, z0, x1, z1] = z.rect; ctx.fillRect(X(x0), Y(z0), (x1 - x0) * k, (z1 - z0) * k); }
@@ -41,9 +48,10 @@ export class Minimap {
     }
     // метки (лужи, статуи, цели)
     for (const m of data.marks) {
-      const x = X(m.x), y = Y(m.z);
+      let x = X(m.x), y = Y(m.z), out = false;
+      if (local && (m.type === 'goal' || m.type === 'star' || m.type === 'lair')) [x, y, out] = edge(x, y);
       if (m.type === 'blob') { ctx.fillStyle = m.c; ctx.beginPath(); ctx.arc(x, y, m.r * k, 0, Math.PI * 2); ctx.fill(); }
-      else if (m.type === 'star') this.star(x, y, S * 0.07 * (1 + Math.sin(this.t * 4) * 0.15), m.c);
+      else if (m.type === 'star') this.star(x, y, S * (out ? 0.055 : 0.07) * (1 + Math.sin(this.t * 4) * 0.15), m.c);
       else if (m.type === 'goal') {
         const r = S * (0.09 + 0.03 * Math.sin(this.t * 5));
         ctx.strokeStyle = m.c; ctx.lineWidth = px * 0.012; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
@@ -75,6 +83,8 @@ export class Minimap {
       if (d.ring) { ctx.strokeStyle = '#000a'; ctx.lineWidth = px * 0.008; ctx.stroke(); }
       if (d.label && this.big) { ctx.fillStyle = '#fff'; ctx.font = `${Math.round(px * 0.045)}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText(d.label, x, y - r - px * 0.012); }
     }
+    // окно: подпись масштаба
+    if (local) { ctx.fillStyle = 'rgba(255,216,138,0.5)'; ctx.font = `${Math.round(px * 0.05)}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText('нажми — всё море', S, px * 0.93); }
     // игрок — стрелка
     const p = data.player;
     ctx.save();

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SEA, seaZoneAt } from './seaWorld.js';
+import { SEA, MAP_K, seaZoneAt } from './seaWorld.js';
 import { FishBody } from './fishBody.js';
 import { buildEggs } from './brood.js';
 import { HouseNests } from './houseNests.js';
@@ -45,7 +45,7 @@ export const POP_MAX = { garr: 7, silve: 5, ardan: 8, tzarra: 2, morg: 5 };
 const INCOME = { garr: 0.06, silve: 0.09, ardan: 0.11, tzarra: 0.08, morg: 0.07 }; // еды в секунду на рыбу
 // расход еды на рыбу: воины Гарров и Морги едят больше, чем добывают, — живут охотой и налётами
 const UPKEEP = { garr: 0.085, silve: 0.05, ardan: 0.05, tzarra: 0.03, morg: 0.075 };
-const TERR = { garr: 45, silve: 35, ardan: 40, tzarra: 0, morg: 40 };            // угодья вокруг гнезда
+const TERR = { garr: 60, silve: 46, ardan: 52, tzarra: 0, morg: 52 };            // угодья вокруг гнезда
 const TERR_PEN = { garr: 2, silve: 1, ardan: 1, tzarra: 0, morg: 1 };
 const RAID_CD = 110;
 const HUNT_INC = { garr: 0.065, silve: 0, ardan: 0, tzarra: 0, morg: 0.05 };       // охота и падаль «в цифрах», когда Дом голоден
@@ -65,7 +65,7 @@ const GATHER = Object.fromEntries(Object.entries(COMP).map(([k, c]) => [k, c.gat
 const ROLE_NAME = { warrior: 'воинов', gather: 'собирателей', guard: 'стражей' };
 const GROW_T = { garr: 80, silve: 45, ardan: 60, tzarra: 220, morg: 70 };      // молодь взрослеет за столько секунд
 const LIFE = { garr: 950, silve: 1400, ardan: 1150, tzarra: 4000, morg: 1000 };   // средняя жизнь взрослой рыбы, с
-const GATHER_R = { garr: 55, silve: 60, ardan: 80, tzarra: 0, morg: 70 };
+const GATHER_R = { garr: 70, silve: 78, ardan: 100, tzarra: 0, morg: 90 };
 const DELIVER = 4;
 const loadGeo = new THREE.IcosahedronGeometry(0.26, 1);
 const g0 = () => (Math.random() - 0.5) * 6; // рядом — настоящие рыбы, дальше — «в цифрах»
@@ -85,11 +85,11 @@ export class SeaHouses {
     w.bones.updateMatrixWorld(true);
     this.tzarraSpot = w.bones.localToWorld(new THREE.Vector3(-53, 0, 27)); // у черепа, над упавшей челюстью
     this.homes = {
-      garr: new THREE.Vector3(60, 0, 40),           // открытая вода между мелководьем и рифом
+      garr: new THREE.Vector3(60 * MAP_K, 0, 40 * MAP_K), // открытая вода между мелководьем и рифом
       silve: new THREE.Vector3(Z.reef.x, 0, Z.reef.z),
-      ardan: new THREE.Vector3(Z.kelp.x + 30, 0, Z.kelp.z + 10),
+      ardan: new THREE.Vector3(Z.kelp.x + 45, 0, Z.kelp.z + 15),
       tzarra: this.tzarraSpot.clone(),
-      morg: new THREE.Vector3(Z.bones.x - 30, 0, -158), // на обрыве над бездной
+      morg: new THREE.Vector3(Z.bones.x - 54, 0, -268), // на обрыве над бездной
     };
     this.arch = new HouseNests(w, game.rng, this.homes, SEA_HOUSE_COLOR);
     // кладки Домов: рядом с домом, на дне
@@ -1181,7 +1181,7 @@ export class SeaHouses {
     return { title: this.lines.title[key], head: this.headName(key), rel: this.rel(key), tier: st.tier, gen: st.gen, path, next: st.tier < 3 ? mutName(HOUSE_PATH[key][st.tier]) : null, about: this.lines.about[key], feud: st.feud, debt: st.debt, mem, pop: st.pop, popMax: this.popMax(key), food: Math.round(st.food), lv: st.lv || 1, hatch: st.pop < this.popMax(key) && st.food >= EGG_COST ? Math.ceil(st.hatchT) : null, gather: Math.round(GATHER[key] * 100), goal: this.goalText(key), comp: this.compText(key), holds: this.g.sites?.holdings(key) || [] };
   }
 
-  marks() { return KEYS.map((k) => ({ type: 'nest', x: this.homes[k].x, z: this.homes[k].z, c: SEA_HOUSE_COLOR[k], r: 14 + (this.state(k).lv || 1) * 4, pop: this.state(k).pop })); }
+  marks() { return KEYS.map((k) => ({ type: 'nest', x: this.homes[k].x, z: this.homes[k].z, c: SEA_HOUSE_COLOR[k], r: TERR[k] || 22, pop: this.state(k).pop })); }
 
   dots(see) {
     const p = this.g.p, out = [];

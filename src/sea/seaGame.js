@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SeaWorld, SEA, seaZoneAt } from './seaWorld.js';
+import { SeaWorld, SEA, MAP_K, seaZoneAt } from './seaWorld.js';
 import { FishBody } from './fishBody.js';
 import { Effects } from '../world/effects.js';
 import { Rng } from '../core/random.js';
@@ -118,11 +118,17 @@ export class SeaGame {
     const p = this.p, r = (v) => +(+v).toFixed(2);
     return {
       gen: this.lineage.generation, size: p.size, growth: r(p.growth), dna: r(p.dna), satiety: r(p.satiety), shell: r(p.shell), shellMax: p.shellMax,
-      reserve: r(p.reserve), age: r(p.age), x: r(p.pos.x), z: r(p.pos.z), heading: r(p.heading), clutches: this.brood.serialize(),
+      reserve: r(p.reserve), age: r(p.age), x: r(p.pos.x), z: r(p.pos.z), heading: r(p.heading), clutches: this.brood.serialize(), k: MAP_K,
     };
   }
   restoreLife(d) {
     if (!d || d.gen !== this.lineage.generation) return;
+    // сохранение со старой, маленькой карты — растягиваем позиции под новую
+    if ((d.k || 1) !== MAP_K) {
+      const f = MAP_K / (d.k || 1), sc = (o) => { o.x *= f; o.z *= f; };
+      sc(d); for (const c of d.clutches || []) { sc(c); for (const m of c.fry || []) sc(m); }
+      d.k = MAP_K;
+    }
     const p = this.p;
     Object.assign(p, { size: d.size, growth: d.growth, dna: d.dna, satiety: d.satiety, shellMax: d.shellMax || p.shellMax, reserve: d.reserve, age: d.age, heading: d.heading });
     p.shell = Math.min(p.shellMax, d.shell);
@@ -223,7 +229,7 @@ export class SeaGame {
     const shellMax = Math.round((st.shell + L.shell) * (1 + e.bonus * 0.06));
     const p = {
       lineage: this.lineage, form: this.form,
-      pos: new THREE.Vector3(this.rng.float(-15, 15), 0, 150), vel: new THREE.Vector3(), heading: Math.PI,
+      pos: new THREE.Vector3(this.rng.float(-15, 15), 0, SEA.zones.shallows.z + 10), vel: new THREE.Vector3(), heading: Math.PI,
       size: 1, growth: 0, satiety: 100, dna: 0, dnaNeed: 50, shell: shellMax, shellMax,
       age: 0, life: st.life * L.life, ageFrac: 0, ageStage() { const f = this.age / this.life; return f < 0.25 ? 'young' : f < 0.75 ? 'prime' : 'old'; }, dashCd: 0, dashT: 0, biteCd: 0, frost: 0,
       reserve: 0, divideCost: 100, suck: null, dead: false, radius: 0.8,
@@ -236,15 +242,16 @@ export class SeaGame {
 
   // ---------- еда: планктон ----------
   buildFood() {
-    const n = 70, per = 10;
+    const n = 150, per = 10; // планктона больше — море шире
     this.plankton = [];
     const geo = new THREE.IcosahedronGeometry(0.11, this.quality && this.quality.particles < 0.5 ? 0 : 1);
     const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#7dffa0').multiplyScalar(1.25) });
     this.planktonMesh = new THREE.InstancedMesh(geo, mat, n * per);
     this.planktonMesh.frustumCulled = false;
     for (let c = 0; c < n; c++) {
-      const z = this.rng.chance(0.4) ? this.rng.float(60, 200) : this.rng.float(-140, 200);
-      const x = this.rng.float(-190, 190);
+      let z = (this.rng.chance(0.4) ? this.rng.float(60, 200) : this.rng.float(-140, 200)) * MAP_K;
+      let x = this.rng.float(-190, 190) * MAP_K;
+      const rr = Math.hypot(x, z), lim = SEA.radius - 35; if (rr > lim) { x *= lim / rr; z *= lim / rr; }
       // планктон висит на той высоте, где плавает рыба — его всегда можно достать
       const y = this.world.heightAt(x, z) + 4;
       for (let i = 0; i < per; i++) this.plankton.push({ c: new THREE.Vector3(x, y, z), off: new THREE.Vector3(this.rng.float(-2, 2), this.rng.float(-0.6, 0.6), this.rng.float(-2, 2)), alive: true, t: 0, ph: this.rng.float(0, 6) });
@@ -254,7 +261,7 @@ export class SeaGame {
 
   // ---------- косяки мелкой рыбы ----------
   buildSchools() {
-    const S = 12, per = 16;
+    const S = 22, per = 16;
     this.schools = [];
     const mat = new THREE.MeshStandardMaterial({ color: '#ffffff', metalness: 0.65, roughness: 0.25, side: THREE.DoubleSide, emissive: new THREE.Color('#203040'), emissiveIntensity: 0.5 });
     this.schoolMesh = new THREE.InstancedMesh(smallFishGeometry(), mat, S * per);
@@ -262,7 +269,8 @@ export class SeaGame {
     const cols = ['#dfeaf2', '#ffd27a', '#9ad8ff', '#ff9a8a'];
     const col = new THREE.Color();
     for (let s = 0; s < S; s++) {
-      const z = this.rng.float(-120, 190), x = this.rng.float(-180, 180);
+      let z = this.rng.float(-120, 190) * MAP_K, x = this.rng.float(-180, 180) * MAP_K;
+      const rr = Math.hypot(x, z), lim = SEA.radius - 45; if (rr > lim) { x *= lim / rr; z *= lim / rr; }
       const sc = { c: new THREE.Vector3(x, this.world.heightAt(x, z) + 6, z), dir: this.rng.float(0, 6.28), fish: [], flee: 0 };
       for (let i = 0; i < per; i++) {
         sc.fish.push({ off: new THREE.Vector3(this.rng.float(-3, 3), this.rng.float(-1.2, 1.2), this.rng.float(-3, 3)), alive: true, t: 0, pos: new THREE.Vector3(), ph: this.rng.float(0, 6) });
@@ -320,12 +328,18 @@ export class SeaGame {
         p.heading += Math.max(-dt * 5 * this.L.turn, Math.min(dt * 5 * this.L.turn, d));
         p.turn = turn;
       } else p.turn = 0;
-      const sp = p.speed * (1 + (p.size - 1) * 0.12) * Math.min(1, want) * (p.dashT > 0 ? 2.8 : 1) * (p.slowT > 0 ? 0.55 : 1) * this.ab.speedMul();
+      // крейсерский ход: долго плывёшь прямо по спокойной воде — разгоняешься (море большое)
+      const calm = (!this.threat || this.threat.dist > 40) && !this.atk && p.dashT <= 0 && !(p.slowT > 0);
+      if (calm && want > 0.8 && Math.abs(p.turn || 0) < 0.35) p.cruiseT = (p.cruiseT || 0) + dt; else p.cruiseT = Math.max(0, (p.cruiseT || 0) - dt * 4);
+      const cruise = Math.max(0, Math.min(1, ((p.cruiseT || 0) - 1.5) / 1.5));
+      if (cruise > 0.9 && !this.lineage.era2.saidCruise) { this.lineage.era2.saidCruise = true; this.hud.showHint('Крейсерский ход: плывёшь прямо по спокойной воде — разгоняешься. Рядом враги или поворот — скорость обычная', 7); }
+      const sp = p.speed * (1 + (p.size - 1) * 0.12) * Math.min(1, want) * (p.dashT > 0 ? 2.8 : 1) * (p.slowT > 0 ? 0.55 : 1) * this.ab.speedMul() * (1 + cruise * 0.6);
+      p.cruise = cruise;
       const dir = new THREE.Vector3(Math.sin(p.heading), 0, Math.cos(p.heading));
       p.vel.x += (dir.x * sp - p.vel.x) * Math.min(1, dt * 3);
       p.vel.z += (dir.z * sp - p.vel.z) * Math.min(1, dt * 3);
       p.pos.x += p.vel.x * dt; p.pos.z += p.vel.z * dt;
-      this.juice.wake(dt, p.pos, p.heading, Math.hypot(p.vel.x, p.vel.z), p.radius * 1.2);
+      this.juice.wake(dt, p.pos, p.heading, Math.hypot(p.vel.x, p.vel.z), p.radius * (1.2 + (p.cruise || 0) * 0.8));
       const r = Math.hypot(p.pos.x, p.pos.z);
       if (r > SEA.radius - 22) { p.pos.x *= (SEA.radius - 22) / r; p.pos.z *= (SEA.radius - 22) / r; }
       // высота: держится над дном
@@ -437,7 +451,7 @@ export class SeaGame {
       home: (key) => g.houses.homes[key],
       spot: (name) => {
         if (name === 'bones') { const a = g.rng.float(0, 6.28); return { x: Z.bones.x + Math.cos(a) * 30, z: Z.bones.z + Math.sin(a) * 30 }; }
-        return { x: g.rng.float(-50, 50), z: -132 };
+        return { x: g.rng.float(-50, 50) * MAP_K, z: -132 * MAP_K };
       },
       y: (x, z) => g.world.heightAt(x, z) + 0.6,
       rel: (key) => g.houses.rel(key),
@@ -811,7 +825,7 @@ export class SeaGame {
     dots.push(...this.life.dots(see), ...this.houses.dots(see), ...this.fauna.dots(see));
     const marks = [...this.houses.marks(), ...this.sites.marks(), ...this.brood.marks(), ...this.fauna.marks(), ...this.quests.marks()];
     if (!this.lineage.era2.k07) marks.push({ x: this.houses.tzarraSpot.x, z: this.houses.tzarraSpot.z, type: 'star', c: '#4fe08a' });
-    return { R: SEA.radius, zones, player: p.pos, heading: p.heading, dots, marks, threat: this.threat };
+    return { R: SEA.radius, view: 190, zones, player: p.pos, heading: p.heading, dots, marks, threat: this.threat };
   }
 
   stop() { this.active = false; }

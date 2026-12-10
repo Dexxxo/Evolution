@@ -6,22 +6,27 @@ import { buildTharax } from './bones.js';
 // Мир эпохи II «Безбрежье»: открытое море с зонами, дно, свет сверху, риф, водорослевый лес,
 // Риф Костей, бездна. Север — -Z.
 
+// масштаб карты: море стало почти вдвое шире (площадь ×3,3) — между зонами открытая вода для угодий,
+// объектов и войн Домов. MAP_K растягивает расстановку, зоны растут меньше (ZR), чтобы между ними был простор
+export const MAP_K = 1.8;
+const K = MAP_K, ZR = 1.35;
+
 export const SEA = {
-  radius: 230,
+  radius: 420,
   surfaceY: 26,
   zones: {
-    shallows: { x: 0, z: 140, r: 70, name: 'Мелководье Восхода' },
-    reef: { x: 140, z: 10, r: 70, name: 'Коралловый риф' },
-    kelp: { x: -140, z: 0, r: 75, name: 'Водорослевый лес' },
-    bones: { x: 105, z: -125, r: 42, name: 'Риф Костей' },
-    abyss: { x: 0, z: -200, r: 90, name: 'Синяя бездна' },
+    shallows: { x: 0, z: 140 * K, r: 70 * ZR, name: 'Мелководье Восхода' },
+    reef: { x: 140 * K, z: 10 * K, r: 70 * ZR, name: 'Коралловый риф' },
+    kelp: { x: -140 * K, z: 0, r: 75 * ZR, name: 'Водорослевый лес' },
+    bones: { x: 105 * K, z: -125 * K, r: 50, name: 'Риф Костей' },
+    abyss: { x: 0, z: -200 * K, r: 90 * ZR, name: 'Синяя бездна' },
   },
 };
 
 export function seaZoneAt(x, z) {
   const Z = SEA.zones;
   const d = (k) => Math.hypot(x - Z[k].x, z - Z[k].z) / Z[k].r;
-  if (z < -150 && d('bones') > 1) return 'abyss';
+  if (z < -150 * K && d('bones') > 1) return 'abyss';
   let best = 'open', bd = 1;
   for (const k of ['shallows', 'reef', 'kelp', 'bones']) { const v = d(k); if (v < bd) { bd = v; best = k; } }
   return best;
@@ -88,8 +93,8 @@ export class SeaWorld {
     const n = this.noise;
     let h = -12 + n(x * 0.02, z * 0.02) * 2.5 + n(x * 0.07, z * 0.07) * 0.8;
     // мелководье выше, к северу дно уходит в бездну
-    h += Math.max(0, (z - 60) / 80) * 5;
-    h -= Math.max(0, (-z - 120) / 60) ** 1.6 * 22;
+    h += Math.max(0, (z - 60 * K) / (80 * K)) * 5;
+    h -= Math.max(0, (-z - 120 * K) / (60 * K)) ** 1.6 * 22;
     // риф бугрится
     const Z = SEA.zones;
     const dr = Math.hypot(x - Z.reef.x, z - Z.reef.z) / Z.reef.r;
@@ -103,7 +108,7 @@ export class SeaWorld {
   }
 
   buildFloor() {
-    const size = 560, seg = this.q.fronds < 0.5 ? 150 : 220;
+    const size = SEA.radius * 2 + 60, seg = this.q.fronds < 0.5 ? 170 : 290;
     const g = new THREE.PlaneGeometry(size, size, seg, seg);
     g.rotateX(-Math.PI / 2);
     const p = g.attributes.position;
@@ -186,7 +191,7 @@ export class SeaWorld {
 
   // лучи света от поверхности
   buildRays() {
-    const n = Math.round(70 * this.q.particles + 16);
+    const n = Math.round(150 * this.q.particles + 30); // лучей больше — море шире
     const u = { uTime: { value: 0 } };
     this.ticks.push(u);
     const mat = new THREE.ShaderMaterial({
@@ -201,7 +206,7 @@ export class SeaWorld {
     const d = new THREE.Object3D();
     for (let i = 0; i < n; i++) {
       seeds[i] = Math.random();
-      const x = this.rng.float(-200, 200), z = i < n * 0.45 ? this.rng.float(80, 210) : this.rng.float(-160, 200);
+      const x = this.rng.float(-200, 200) * K, z = i < n * 0.45 ? this.rng.float(80, 210) * K : this.rng.float(-160, 200) * K;
       const y = this.heightAt(x, z);
       d.position.set(x, y, z);
       d.rotation.set(0, this.rng.float(0, Math.PI), 0.25);
@@ -247,7 +252,7 @@ export class SeaWorld {
 
   buildKelp() {
     const Z = SEA.zones.kelp;
-    const n = Math.round(300 * this.q.fronds + 60);
+    const n = Math.round(480 * this.q.fronds + 90);
     const geo = this.kelpGeometry();
     const u = { uTime: { value: 0 } };
     this.ticks.push(u);
@@ -289,7 +294,7 @@ export class SeaWorld {
     const inShallows = () => { const a = this.rng.float(0, Math.PI * 2), r = Math.sqrt(this.rng.float(0, 1)) * Z.r * 1.3; return [Z.x + Math.cos(a) * r, Z.z + Math.sin(a) * r]; };
     const d = new THREE.Object3D(), c = new THREE.Color();
     // трава
-    const gN = Math.round(2600 * k + 600);
+    const gN = Math.round(3600 * k + 800);
     const blade = new THREE.PlaneGeometry(0.22, 1, 1, 4);
     blade.translate(0, 0.5, 0);
     const gu = { uTime: { value: 0 } };
@@ -395,13 +400,13 @@ export class SeaWorld {
       const tip = new THREE.SphereGeometry(0.075, 6, 4); tip.translate(x * 1.4, 2.8, z * 1.4 + 0.2); branch.push(tip);
     }
     const bg = mergeGeos(branch);
-    place(new THREE.InstancedMesh(bg, new THREE.MeshStandardMaterial({ roughness: 0.6 }), Math.round(160 * k + 40)), Math.round(160 * k + 40), [0.8, 2.2], 1, [0.45, 2.6]);
+    place(new THREE.InstancedMesh(bg, new THREE.MeshStandardMaterial({ roughness: 0.6 }), Math.round(240 * k + 60)), Math.round(240 * k + 60), [0.8, 2.2], 1, [0.45, 2.6]);
     // мозговые
     const brain = new THREE.IcosahedronGeometry(1, 3);
     const bp = brain.attributes.position;
     for (let i = 0; i < bp.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(bp, i); const f = 1 + Math.sin(v.x * 9 + Math.sin(v.z * 7) * 2) * 0.06; v.multiplyScalar(f); v.y = Math.max(-0.2, v.y) * 0.75; bp.setXYZ(i, v.x, v.y, v.z); }
     brain.computeVertexNormals();
-    place(new THREE.InstancedMesh(brain, new THREE.MeshStandardMaterial({ roughness: 0.75 }), Math.round(90 * k + 30)), Math.round(90 * k + 30), [0.8, 2.6], 1, [0.95, 0.5]);
+    place(new THREE.InstancedMesh(brain, new THREE.MeshStandardMaterial({ roughness: 0.75 }), Math.round(135 * k + 45)), Math.round(135 * k + 45), [0.8, 2.6], 1, [0.95, 0.5]);
     // веера
     const fan = new THREE.CircleGeometry(1.4, 24, 0, Math.PI);
     const fm = new THREE.MeshStandardMaterial({ roughness: 0.6, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
@@ -410,7 +415,7 @@ export class SeaWorld {
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vP;')
         .replace('#include <color_fragment>', '#include <color_fragment>\n float net = max(smoothstep(0.85, 1.0, sin(atan(vP.y, vP.x) * 40.0)), smoothstep(0.85, 1.0, sin(length(vP) * 30.0))); diffuseColor.rgb *= 0.55 + net * 0.7;');
     };
-    place(new THREE.InstancedMesh(fan, fm, Math.round(70 * k + 20)), Math.round(70 * k + 20), [1, 2.5], 1, [0.35, 1.6]);
+    place(new THREE.InstancedMesh(fan, fm, Math.round(105 * k + 30)), Math.round(105 * k + 30), [1, 2.5], 1, [0.35, 1.6]);
   }
 
   // Риф Костей: скелет Тхаракса (src/sea/bones.js)
@@ -430,15 +435,15 @@ export class SeaWorld {
   }
 
   buildRocks() {
-    const n = Math.round(60 * this.q.fronds + 20);
-    const geo = new THREE.IcosahedronGeometry(1, 2);
+    const n = Math.round(150 * this.q.fronds + 50); // камни по всему морю — ориентиры и укрытия
+    const geo = new THREE.IcosahedronGeometry(1, this.q.fronds < 0.5 ? 1 : 2);
     const p = geo.attributes.position;
     for (let i = 0; i < p.count; i++) { const v = new THREE.Vector3().fromBufferAttribute(p, i); v.multiplyScalar(1 + this.noise(v.x * 2 + 5, v.z * 2) * 0.25); p.setXYZ(i, v.x, v.y * 0.7, v.z); }
     geo.computeVertexNormals();
     const im = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: '#6a6a72', roughness: 0.9 }), n);
     const d = new THREE.Object3D();
     for (let i = 0; i < n; i++) {
-      const a = this.rng.float(0, 6.28), r = this.rng.float(20, 210);
+      const a = this.rng.float(0, 6.28), r = this.rng.float(20, SEA.radius - 30);
       const x = Math.cos(a) * r, z = Math.sin(a) * r;
       d.position.set(x, this.heightAt(x, z), z);
       d.rotation.set(0, this.rng.float(0, 6.28), 0);

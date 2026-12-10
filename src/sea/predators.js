@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { seaZoneAt } from './seaWorld.js';
+import { seaZoneAt, MAP_K } from './seaWorld.js';
 import { FishBody } from './fishBody.js';
 
 // Тени — высшие хищники моря (размер 6). Их можно прочитать:
@@ -286,7 +286,7 @@ export class Shadows {
     sh.prey = null;
     this.setState(sh, 'leave', this.g.rng.float(60, 90));
     // уходит в глубину
-    sh.wander.set(this.g.rng.float(-150, 150), 0, this.g.rng.float(-200, -170));
+    sh.wander.set(this.g.rng.float(-150, 150) * MAP_K, 0, this.g.rng.float(-200, -170) * MAP_K);
   }
 
   newWander(sh) {
@@ -294,7 +294,7 @@ export class Shadows {
     // цветение планктона манит всех
     if (g.fauna?.bloom && g.rng.chance(0.5)) { sh.wander.copy(g.fauna.bloom.pos); return; }
     for (let i = 0; i < 10; i++) {
-      const a = g.rng.float(0, 6.28), r = g.rng.float(40, 190);
+      const a = g.rng.float(0, 6.28), r = g.rng.float(40, 190) * MAP_K;
       const x = Math.cos(a) * r, z = Math.sin(a) * r, zn = seaZoneAt(x, z);
       if (zn === 'open' || zn === 'abyss' || zn === 'bones') { sh.wander.set(x, 0, z); return; }
     }
