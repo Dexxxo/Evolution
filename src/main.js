@@ -1182,7 +1182,8 @@ async function boot() {
       d.appendChild(relMeter(I.rel));
       const add = (t) => { const q = document.createElement('p'); q.textContent = t; d.appendChild(q); };
       add(`Глава: ${I.head}. Поколение ${I.gen}, ступень ${I.tier} из 3${I.path.length ? ': ' + I.path.join(', ') : ''}.${I.next ? ' Дальше: ' + I.next + '.' : ' Путь в море пройден.'}`);
-      add(`Гнездо ${'▮'.repeat(I.lv)}${'▯'.repeat(3 - I.lv)} · рыб ${I.pop} из ${I.popMax}${I.gather ? ` (собирателей ~${I.gather}%)` : ''} · еды ${I.food}${I.hatch ? ` · новая рыба через ${I.hatch} с` : I.pop >= I.popMax ? ' · Дом полон' : ' · мало еды для кладки'}.`);
+      add(`Гнездо ${'▮'.repeat(I.lv)}${'▯'.repeat(3 - I.lv)} · рыб ${I.pop} из ${I.popMax} · еды ${I.food}${I.hatch ? ` · новая рыба через ${I.hatch} с` : I.pop >= I.popMax ? ' · Дом полон' : ' · мало еды для кладки'}.`);
+      if (I.comp) add('Состав: ' + I.comp + '.');
       if (I.goal) add('Сейчас: ' + I.goal + '.');
       add(I.about + '.');
       if (I.mem.length) add('Помнят: ' + I.mem.join('; ') + '.');
