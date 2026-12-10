@@ -6,6 +6,7 @@ import { Rng } from '../core/random.js';
 import { legacyStats } from './legacy.js';
 import { SeaLife } from './seaLife.js';
 import { Brood, traitById } from './brood.js';
+import { SeaSites } from './sites.js';
 import { SeaHouses } from './seaHouses.js';
 import { Abilities, ABILITY } from './abilities.js';
 import { Shadows } from './predators.js';
@@ -71,6 +72,7 @@ export class SeaGame {
       this.packs = this.life.packs;
       this.brood = new Brood(this, this.broodLines);
       this.houses = new SeaHouses(this, this.houseLines);
+      this.sites = new SeaSites(this);
       this.fauna = new Fauna(this);
       this.tui = new TargetUi(this);
       this.clarity = new Clarity(this, this.bestiary || []);
@@ -363,6 +365,7 @@ export class SeaGame {
     this.predators.update(dt);
     this.life.update(dt);
     this.houses.update(dt);
+    this.sites.update(dt);
     this.clarity.update(dt);
     this.quests.update(dt);
     this.events.update(dt);
@@ -806,7 +809,7 @@ export class SeaGame {
     const dots = this.shadows.filter((s) => s.pos.distanceTo(p.pos) < see).map((s) => ({ x: s.pos.x, z: s.pos.z, c: '#ff3a2a', r: 2.2, scale: 1.4, pulse: s.chasing, label: 'Тень' }));
     for (const s of this.schools) dots.push({ x: s.c.x, z: s.c.z, c: '#e8f2ff', r: 1.6, scale: 1 });
     dots.push(...this.life.dots(see), ...this.houses.dots(see), ...this.fauna.dots(see));
-    const marks = [...this.houses.marks(), ...this.brood.marks(), ...this.fauna.marks(), ...this.quests.marks()];
+    const marks = [...this.houses.marks(), ...this.sites.marks(), ...this.brood.marks(), ...this.fauna.marks(), ...this.quests.marks()];
     if (!this.lineage.era2.k07) marks.push({ x: this.houses.tzarraSpot.x, z: this.houses.tzarraSpot.z, type: 'star', c: '#4fe08a' });
     return { R: SEA.radius, zones, player: p.pos, heading: p.heading, dots, marks, threat: this.threat };
   }

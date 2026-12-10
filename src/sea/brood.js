@@ -295,7 +295,7 @@ export class Brood {
     const g = this.g, p = g.p, t = g.world.time;
     for (const c of [...this.clutches]) {
       if (!c.hatched) {
-        c.t -= dt;
+        c.t -= dt * (g.sites?.hatchK(c.pos) || 1);
         const k = 1 - c.t / c.T;
         c.eggs.set(t, k, Math.ceil(26 * c.count / c.n0));
         if (c.t <= 0) this.hatch(c);

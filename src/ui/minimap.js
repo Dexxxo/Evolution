@@ -48,6 +48,11 @@ export class Minimap {
         const r = S * (0.09 + 0.03 * Math.sin(this.t * 5));
         ctx.strokeStyle = m.c; ctx.lineWidth = px * 0.012; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
         ctx.beginPath(); ctx.arc(x, y, r * 0.35, 0, Math.PI * 2); ctx.fillStyle = m.c; ctx.fill();
+      } else if (m.type === 'site') {
+        // объект: квадрат в цвете хозяина
+        const a = S * 0.032;
+        ctx.fillStyle = m.c; ctx.fillRect(x - a, y - a, a * 2, a * 2);
+        ctx.strokeStyle = '#000b'; ctx.lineWidth = px * 0.005; ctx.strokeRect(x - a, y - a, a * 2, a * 2);
       } else if (m.type === 'nest') {
         // гнездо Дома: угодья цветом Дома и ромб в центре
         ctx.fillStyle = m.c + '22'; ctx.beginPath(); ctx.arc(x, y, m.r * k, 0, Math.PI * 2); ctx.fill();

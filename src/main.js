@@ -1170,7 +1170,8 @@ async function boot() {
 
   function showSeaHouses(listEl) {
     $('housesTitle').textContent = 'Дома моря';
-    $('housesNote').textContent = 'Дома живут сами: кормятся, растят рыб в гнёздах и эволюционируют по своему характеру. Убитая рыба Дома не вернётся — Дом слабеет, пока не вырастит новую.';
+    const mine = sea.sites?.holdings('player') || [];
+    $('housesNote').textContent = (mine.length ? 'Твои владения: ' + mine.join(', ') + '. ' : '') + 'Дома живут сами: кормятся, растят рыб в гнёздах и эволюционируют по своему характеру. Убитая рыба Дома не вернётся — Дом слабеет, пока не вырастит новую.';
     const byId = Object.fromEntries([...Object.values(seaMutData.trees).flat(2), ...seaMutData.common].map((m) => [m.id, m]));
     const mutName = (id) => byId[id]?.name || id;
     for (const k of HOUSE_KEYS) {
@@ -1184,6 +1185,7 @@ async function boot() {
       add(`Глава: ${I.head}. Поколение ${I.gen}, ступень ${I.tier} из 3${I.path.length ? ': ' + I.path.join(', ') : ''}.${I.next ? ' Дальше: ' + I.next + '.' : ' Путь в море пройден.'}`);
       add(`Гнездо ${'▮'.repeat(I.lv)}${'▯'.repeat(3 - I.lv)} · рыб ${I.pop} из ${I.popMax} · еды ${I.food}${I.hatch ? ` · новая рыба через ${I.hatch} с` : I.pop >= I.popMax ? ' · Дом полон' : ' · мало еды для кладки'}.`);
       if (I.comp) add('Состав: ' + I.comp + '.');
+      if (I.holds?.length) add('Владения: ' + I.holds.join(', ') + '.');
       if (I.goal) add('Сейчас: ' + I.goal + '.');
       add(I.about + '.');
       if (I.mem.length) add('Помнят: ' + I.mem.join('; ') + '.');

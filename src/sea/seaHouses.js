@@ -115,13 +115,13 @@ export class SeaHouses {
       all[key] = { gen: 1, tier: c.start, clock: this.nextClock(key) * this.g.rng.float(0.5, 1), mem: [], feud: false, debt: false, cool: 0 };
     }
     const st = all[key];
-    if (st.pop == null) { st.pop = START_POP[key]; st.food = 40; st.hatchT = HATCH[key]; st.starveT = 0; }
+    if (st.pop == null) { st.pop = START_POP[key]; st.food = 60; st.hatchT = HATCH[key]; st.starveT = 0; }
     if (st.young == null) { st.young = 0; st.growT = 0; }
     return st;
   }
   nextClock(key) { const c = HOUSE_CLOCK[key].every; return Array.isArray(c) ? this.g.rng.float(c[0], c[1]) : c; }
 
-  popMax(key) { const T = this.state(key).tier; return POP_MAX[key] + Math.floor(T) + (key === 'ardan' && T >= 1 ? 1 : 0); }
+  popMax(key) { const T = this.state(key).tier; return POP_MAX[key] + Math.floor(T) + (key === 'ardan' && T >= 1 ? 1 : 0) + (this.g.sites?.bonus(key).pop || 0); }
   rel(key) { const r = this.g.lineage.rel || {}; return r[key] ?? (key === 'morg' ? -20 : 0); }
   change(key, d) {
     const r = (this.g.lineage.rel ||= { garr: 0, silve: 0, ardan: 0, tzarra: 0, morg: -20 });
@@ -303,7 +303,8 @@ export class SeaHouses {
       const grown = st.pop - st.young;
       const hunting = !this.on[key] && (st.goal === 'hunt' || st.goal === 'starve') ? grown * HUNT_INC[key] : 0;
       const forage = !this.on[key] && st.goal === 'forage' ? 1.5 : 1; // в голод ищут дальше — и находят больше
-      st.food = Math.max(0, Math.min(120, st.food + dt * (Math.max(0, grown - carriers) * INCOME[key] * forage + hunting - (grown + st.young * 0.5) * UPKEEP[key])));
+      const B = g.sites?.bonus(key) || { food: 0, clock: 1, grow: 1 }; // владения: рифы, родники, источники
+      st.food = Math.max(0, Math.min(120, st.food + dt * (Math.max(0, grown - carriers) * INCOME[key] * forage + hunting + B.food - (grown + st.young * 0.5) * UPKEEP[key])));
       // стратегия: раз в несколько секунд Дом решает, чем заняться
       st.planT = (st.planT ?? KEYS.indexOf(key) * 1.7) - dt;
       if (st.planT <= 0) { st.planT = 8; this.plan(key); }
@@ -326,7 +327,7 @@ export class SeaHouses {
       }
       // молодь взрослеет; у Сильвэ — быстрее всех
       if (st.young > 0) {
-        st.growT += dt;
+        st.growT += dt * B.grow;
         if (st.growT >= GROW_T[key]) { st.growT = 0; st.young--; this.growUp(key); }
       } else st.growT = 0;
       // старость: взрослые рыбы Дома уходят, Дом живёт сменой поколений
@@ -451,7 +452,7 @@ export class SeaHouses {
     // часы поколений идут сами, игрок их не двигает
     for (const key of KEYS) {
       const st = this.state(key);
-      st.clock -= dt * (st.food > 60 ? 1.5 : 1);
+      st.clock -= dt * (st.food > 60 ? 1.5 : 1) * (this.g.sites?.bonus(key).clock || 1);
       if (st.clock <= 0) this.evolve(key);
     }
     this.updateNests(dt, t);
@@ -491,7 +492,9 @@ export class SeaHouses {
       if (stalker && !m.chase) {
         target = m.pos.clone().add(m.pos.clone().sub(stalker.pos).setY(0).normalize().multiplyScalar(12)); sp = d.speed * 1.25;
       } else if (m.flee > 0 || (!m.hunter && m.key === 'silve' && this.rel('silve') < 0 && dP < 5)) {
-        target = m.pos.clone().add(m.pos.clone().sub(p.pos).setY(0).normalize().multiplyScalar(10)); sp = d.speed;
+        const from = m.fleeFrom && m.flee > 0 ? m.fleeFrom : p.pos;
+        target = m.pos.clone().add(m.pos.clone().sub(from).setY(0).normalize().multiplyScalar(10)); sp = d.speed;
+        if (m.flee <= 0) m.fleeFrom = null;
       } else if (fryRaid) {
         target = fryRaid.m.pos; sp = d.speed; ty = fryRaid.m.pos.y;
         if (m.pos.distanceTo(fryRaid.m.pos) < 1.6 && m.cd <= 0) {
@@ -720,6 +723,7 @@ export class SeaHouses {
     return best ? { kind: 'clutch', c: best, pos: best.pos } : null;
   }
   nestTarget(key, mode) {
+    if (this.g.world.time < 180) return null; // первые минуты — без войн Домов
     const enemies = { garr: ['ardan', 'silve'], morg: ['silve', 'ardan'] }[key] || [];
     for (const v of enemies) { const n = this.nests.find((x) => x.key === v); if (n?.alive) return { kind: 'nest', key: v, pos: n.pos }; }
     return null;
@@ -878,10 +882,13 @@ export class SeaHouses {
     // рыба другого Дома укусила — ответ
     const ah = m.attackerH;
     if (ah && (!ah.alive || ah.pos.distanceTo(m.pos) > 18)) m.attackerH = null;
+    // собиратели — не бойцы: от налётчиков уплывают
+    const fighter = m.role !== 'gather' || m.head;
+    if (m.attackerH && !fighter) { m.flee = 3; m.fleeFrom = m.attackerH.pos.clone(); m.attackerH = null; return null; }
     if (m.attackerH) return { kind: 'hwar', o: m.attackerH };
     // налётчики другого Дома у нашего гнезда — гнать
     const hh = this.homes[m.key];
-    for (const r of this.members) if (r.alive && r.raid && r.key !== m.key && r.raid.key === m.key && Math.hypot(r.pos.x - hh.x, r.pos.z - hh.z) < 30 && r.pos.distanceTo(m.pos) < 26) return { kind: 'hwar', o: r };
+    if (fighter) for (const r of this.members) if (r.alive && r.raid && r.key !== m.key && r.raid.key === m.key && Math.hypot(r.pos.x - hh.x, r.pos.z - hh.z) < 30 && r.pos.distanceTo(m.pos) < 26) return { kind: 'hwar', o: r };
     // воины гонят своры из угодий
     if (m.role === 'warrior' && TERR[m.key]) {
       let pb = null, pd = 20;
@@ -1171,7 +1178,7 @@ export class SeaHouses {
     const st = this.state(key);
     const path = HOUSE_PATH[key].slice(0, st.tier).map(mutName);
     const mem = st.mem.slice(-3).map((e) => fill(this.lines.memo[e.type], { name: e.name || '', place: e.place || '' }));
-    return { title: this.lines.title[key], head: this.headName(key), rel: this.rel(key), tier: st.tier, gen: st.gen, path, next: st.tier < 3 ? mutName(HOUSE_PATH[key][st.tier]) : null, about: this.lines.about[key], feud: st.feud, debt: st.debt, mem, pop: st.pop, popMax: this.popMax(key), food: Math.round(st.food), lv: st.lv || 1, hatch: st.pop < this.popMax(key) && st.food >= EGG_COST ? Math.ceil(st.hatchT) : null, gather: Math.round(GATHER[key] * 100), goal: this.goalText(key), comp: this.compText(key) };
+    return { title: this.lines.title[key], head: this.headName(key), rel: this.rel(key), tier: st.tier, gen: st.gen, path, next: st.tier < 3 ? mutName(HOUSE_PATH[key][st.tier]) : null, about: this.lines.about[key], feud: st.feud, debt: st.debt, mem, pop: st.pop, popMax: this.popMax(key), food: Math.round(st.food), lv: st.lv || 1, hatch: st.pop < this.popMax(key) && st.food >= EGG_COST ? Math.ceil(st.hatchT) : null, gather: Math.round(GATHER[key] * 100), goal: this.goalText(key), comp: this.compText(key), holds: this.g.sites?.holdings(key) || [] };
   }
 
   marks() { return KEYS.map((k) => ({ type: 'nest', x: this.homes[k].x, z: this.homes[k].z, c: SEA_HOUSE_COLOR[k], r: 14 + (this.state(k).lv || 1) * 4, pop: this.state(k).pop })); }
